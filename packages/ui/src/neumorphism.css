@@ -1,0 +1,157 @@
+/* ============================================================================
+ * H One Destination OS — Tactile Neumorphism (Soft UI) Base Stylesheet
+ * ============================================================================ */
+
+:root {
+  --hone-bg: #e8eef3;
+  --hone-surface: #ecf1f6;
+  --hone-inset-bg: #dfe7ee;
+  --hone-border-light: rgba(255, 255, 255, 0.72);
+  --hone-shadow-dark: #c5d0dc;
+  --hone-shadow-light: #ffffff;
+
+  --hone-primary: #0d6e6e;
+  --hone-primary-hover: #0a5555;
+  --hone-primary-tint: #dceeec;
+
+  --hone-ink: #0f172a;
+  --hone-muted: #475569;
+
+  --hone-admitted: #16a34a;
+  --hone-rejected: #dc2626;
+  --hone-warning: #f59e0b;
+
+  --neu-raised: 8px 8px 16px var(--hone-shadow-dark), -8px -8px 16px var(--hone-shadow-light);
+  --neu-raised-sm: 4px 4px 10px var(--hone-shadow-dark), -4px -4px 10px var(--hone-shadow-light);
+  --neu-inset: inset 5px 5px 10px var(--hone-shadow-dark), inset -5px -5px 10px var(--hone-shadow-light);
+  --neu-inset-sm: inset 3px 3px 6px var(--hone-shadow-dark), inset -3px -3px 6px var(--hone-shadow-light);
+  --neu-primary: 6px 6px 14px rgba(13, 110, 110, 0.28), -4px -4px 10px var(--hone-shadow-light);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background-color: var(--hone-bg);
+  color: var(--hone-ink);
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.neu-card {
+  background: var(--hone-surface);
+  border-radius: 22px;
+  border: 1px solid var(--hone-border-light);
+  box-shadow: var(--neu-raised);
+}
+
+.neu-card-sm {
+  background: var(--hone-surface);
+  border-radius: 16px;
+  border: 1px solid var(--hone-border-light);
+  box-shadow: var(--neu-raised-sm);
+}
+
+.neu-well {
+  background: var(--hone-inset-bg);
+  border-radius: 16px;
+  box-shadow: var(--neu-inset);
+}
+
+.neu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 48px;
+  padding: 0.75rem 1.25rem;
+  border-radius: 14px;
+  border: 1px solid var(--hone-border-light);
+  background: var(--hone-surface);
+  color: var(--hone-ink);
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--neu-raised-sm);
+  transition: box-shadow 150ms ease, transform 120ms ease, background-color 150ms ease;
+}
+
+.neu-btn:active {
+  box-shadow: var(--neu-inset-sm);
+  transform: scale(0.985);
+}
+
+.neu-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.neu-btn-primary {
+  background: linear-gradient(145deg, #0f7e7e, var(--hone-primary));
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: var(--neu-primary);
+}
+
+.neu-btn-primary:hover {
+  background: linear-gradient(145deg, #0d6e6e, var(--hone-primary-hover));
+}
+
+.neu-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0.65rem 1rem;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: var(--hone-inset-bg);
+  color: var(--hone-ink);
+  box-shadow: var(--neu-inset-sm);
+  outline: none;
+}
+
+.neu-input:focus {
+  border-color: var(--hone-primary);
+}
+
+.neu-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.85rem;
+  border-radius: 9999px;
+  background: var(--hone-surface);
+  border: 1px solid var(--hone-border-light);
+  box-shadow: var(--neu-raised-sm);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .hone-thermal-receipt,
+  .hone-thermal-receipt * {
+    visibility: visible;
+  }
+  .hone-thermal-receipt {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 58mm;
+    padding: 2mm;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

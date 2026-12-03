@@ -1,0 +1,32 @@
+{
+  "name": "@hone/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nest start --watch",
+    "build": "nest build",
+    "typecheck": "tsc --noEmit",
+    "lint": "echo 'lint ready'",
+    "test": "tsc -p tsconfig.json && node --test ./dist/modules/auth/security.test.js ./dist/modules/orders/m2-core.test.js ./dist/modules/admission/m4-m5.test.js"
+  },
+  "dependencies": {
+    "@hone/config": "workspace:*",
+    "@hone/database": "workspace:*",
+    "@hone/domain": "workspace:*",
+    "@hone/integrations": "workspace:*",
+    "@nestjs/common": "^11.0.12",
+    "@nestjs/core": "^11.0.12",
+    "@nestjs/platform-express": "^11.0.12",
+    "@nestjs/swagger": "^11.0.7",
+    "bullmq": "^5.43.0",
+    "ioredis": "^5.6.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.5",
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.0"
+  }
+}

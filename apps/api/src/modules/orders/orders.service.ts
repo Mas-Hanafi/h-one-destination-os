@@ -1,0 +1,426 @@
+import { BadRequestException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import {
+  DEMO_THEME_PARK_IDS,
+  exportSptpdCsv,
+  type CompactEntitlementTuple,
+  type OrderQuoteResult,
+  type SptpdLedgerRow,
+} from '@hone/domain';
+import { DokuPaymentAdapter } from '@hone/integrations';
+import { generateEd25519KeyPair, signQrTicketEd25519 } from '../../common/crypto.ts';
+import { AdmissionService } from '../admission/admission.service.ts';
+import { AuditService } from '../audit/audit.service.ts';
+import { CapacityService, type CapacityPaymentMethod } from '../capacity/capacity.service.ts';
+import { CatalogService } from '../catalog/catalog.service.ts';
+
+export type OrderStatus =
+  | 'PENDING_PAYMENT'
+  | 'PAID'
+  | 'OVERBOOKED_REVIEW'
+  | 'CANCELLED'
+  | 'REFUNDED'
+  | 'VOIDED';
+
+export interface IssuedTicketRecord {
+  id: string;
+  orderId: string;
+  ticketCode: string;
+  ticketMode: 'INDIVIDUAL' | 'GROUP_MASTER';
+  validDate: string;
+  signingKeyId: string;
+  qrTokenSigned: string;
+  entitlements: Array<{
+    attractionCode: string;
+    maxUses: number;
+    usedCount: number;
+    antiPassbackMinutes: number;
+  }>;
+}
+
+export interface LedgerEntryRecord {
+  id: string;
+  orderId: string;
+  costCenterId: string | null;
+  entryType: string;
+  amountMinor: number;
+  businessDate: string;
+}
+
+export interface OrderRecord {
+  id: string;
+  organizationId: string;
+  destinationId: string;
+  orderNumber: string;
+  invoiceNumber: string;
+  channel: 'ONLINE_STOREFRONT' | 'POS_WALKIN' | 'B2B_GROUP';
+  visitDate: string;
+  status: OrderStatus;
+  quote: OrderQuoteResult;
+  holdId: string;
+  idempotencyKey: string;
+  itemsInput: Array<{
+    productId: string;
+    quantity: number;
+    groupModeOverride?: 'GROUP_MASTER' | 'INDIVIDUAL';
+  }>;
+  tickets: IssuedTicketRecord[];
+  ledgerEntries: LedgerEntryRecord[];
+}
+
+@Injectable()
+export class OrdersService {
+  private readonly orders = new Map<string, OrderRecord>();
+  private readonly idempotencyIndex = new Map<string, string>(); // `${orgId}:${idemKey}` -> orderId
+  private readonly invoiceRouting = new Map<string, { organizationId: string; orderId: string }>();
+  private readonly serverSigningKey = generateEd25519KeyPair();
+
+  constructor(
+    private readonly catalogService: CatalogService,
+    private readonly capacityService: CapacityService,
+    private readonly auditService: AuditService,
+    @Optional() private readonly admissionService?: AdmissionService,
+  ) {
+    // Auto-register server Ed25519 public key into AdmissionService for seamless online->gate scan
+    if (this.admissionService) {
+      this.admissionService.registerVenueSigningKey({
+        organizationId: DEMO_THEME_PARK_IDS.organizationId,
+        destinationId: DEMO_THEME_PARK_IDS.destinationId,
+        keyId: this.serverSigningKey.keyId,
+        publicKeyPem: this.serverSigningKey.publicKeyPem,
+        deviceId: null,
+        status: 'ACTIVE',
+      });
+    }
+
+    // Seed default daily destination quotas for demo dates so live storefront orders work immediately
+    for (const date of ['2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07']) {
+      this.capacityService.setQuota({
+        organizationId: DEMO_THEME_PARK_IDS.organizationId,
+        destinationId: DEMO_THEME_PARK_IDS.destinationId,
+        scopeType: 'DESTINATION',
+        scopeId: DEMO_THEME_PARK_IDS.destinationId,
+        visitDate: date,
+        totalCapacity: 5000,
+      });
+    }
+  }
+
+  exportSptpdCsvForOrg(organizationId: string): string {
+    const rows: SptpdLedgerRow[] = [];
+    for (const order of this.orders.values()) {
+      if (order.organizationId !== organizationId || order.status !== 'PAID') continue;
+      for (const line of order.quote.lines) {
+        for (const alloc of line.allocations) {
+          rows.push({
+            businessDate: order.visitDate,
+            npwpd: DEMO_THEME_PARK_IDS.npwpd,
+            destinationName: DEMO_THEME_PARK_IDS.destinationName,
+            costCenterCode: alloc.costCenterId,
+            taxType: alloc.taxType,
+            netDppMinor: alloc.netDppMinor,
+            taxMinor: alloc.taxMinor,
+          });
+        }
+      }
+    }
+    return exportSptpdCsv(rows);
+  }
+
+  getServerPublicKey(): { keyId: string; publicKeyPem: string } {
+    return {
+      keyId: this.serverSigningKey.keyId,
+      publicKeyPem: this.serverSigningKey.publicKeyPem,
+    };
+  }
+
+  listOverbookedOrders(organizationId: string): OrderRecord[] {
+    return [...this.orders.values()].filter(
+      (o) => o.organizationId === organizationId && o.status === 'OVERBOOKED_REVIEW',
+    );
+  }
+
+  getOrder(orderId: string, organizationId: string): OrderRecord | undefined {
+    const order = this.orders.get(orderId);
+    if (!order || order.organizationId !== organizationId) return undefined;
+    return order;
+  }
+
+  async createOnlineOrder(params: {
+    organizationId: string;
+    destinationId: string;
+    visitDate: string;
+    items: Array<{
+      productId: string;
+      quantity: number;
+      groupModeOverride?: 'GROUP_MASTER' | 'INDIVIDUAL';
+    }>;
+    paymentMethod: CapacityPaymentMethod;
+    idempotencyKey: string;
+    promoCode?: string;
+    onlineAdminFeeMode?: 'MERCHANT_ABSORBED' | 'BUYER_PAID';
+    onlineAdminFeeMinor?: number;
+    nowMs?: number;
+  }): Promise<OrderRecord> {
+    const idemKey = `${params.organizationId}:${params.idempotencyKey}`;
+    const existingId = this.idempotencyIndex.get(idemKey);
+    if (existingId) {
+      return this.orders.get(existingId)!;
+    }
+
+    const quote = this.catalogService.quoteCart({
+      organizationId: params.organizationId,
+      visitDate: params.visitDate,
+      items: params.items,
+      promoCode: params.promoCode,
+      onlineAdminFeeMode: params.onlineAdminFeeMode,
+      onlineAdminFeeMinor: params.onlineAdminFeeMinor,
+    });
+
+    const totalPax = params.items.reduce((s, i) => s + i.quantity, 0);
+    const orderId = randomUUID();
+    const orderNumber = `ORD-${params.visitDate.replace(/-/g, '')}-${orderId.slice(0, 6).toUpperCase()}`;
+    const invoiceNumber = `INV-${orderNumber}`;
+
+    const hold = await this.capacityService.acquireHold({
+      organizationId: params.organizationId,
+      destinationId: params.destinationId,
+      scopeType: 'DESTINATION',
+      scopeId: params.destinationId,
+      visitDate: params.visitDate,
+      orderId,
+      quantity: totalPax,
+      paymentMethod: params.paymentMethod,
+      nowMs: params.nowMs,
+    });
+
+    const order: OrderRecord = {
+      id: orderId,
+      organizationId: params.organizationId,
+      destinationId: params.destinationId,
+      orderNumber,
+      invoiceNumber,
+      channel: 'ONLINE_STOREFRONT',
+      visitDate: params.visitDate,
+      status: 'PENDING_PAYMENT',
+      quote,
+      holdId: hold.id,
+      idempotencyKey: params.idempotencyKey,
+      itemsInput: params.items,
+      tickets: [],
+      ledgerEntries: [],
+    };
+
+    this.orders.set(orderId, order);
+    this.idempotencyIndex.set(idemKey, orderId);
+    this.invoiceRouting.set(`DOKU:${invoiceNumber}`, {
+      organizationId: params.organizationId,
+      orderId,
+    });
+
+    return order;
+  }
+
+  /**
+   * Idempotent DOKU webhook processor:
+   * - Verifies SHA-256 Digest + HMAC-SHA256 Signature
+   * - Replays return idempotent result without duplicate tickets or duplicate ledger lines
+   * - Late webhooks when quota is exhausted transition cleanly to OVERBOOKED_REVIEW
+   */
+  async processDokuWebhook(params: {
+    headers: Record<string, string | undefined>;
+    rawBody: string;
+    requestTargetPath: string;
+    dokuAdapter: DokuPaymentAdapter;
+    nowMs?: number;
+  }): Promise<{ status: OrderStatus; orderId: string; idempotentReplay: boolean }> {
+    const validSig = params.dokuAdapter.verifyWebhook(
+      params.headers,
+      params.rawBody,
+      params.requestTargetPath,
+    );
+    if (!validSig) {
+      throw new UnauthorizedException('Invalid DOKU webhook signature');
+    }
+
+    const payload = JSON.parse(params.rawBody) as {
+      order?: { invoice_number?: string; amount?: number };
+      transaction?: { status?: string };
+    };
+    const invoiceNumber = payload.order?.invoice_number;
+    const txStatus = payload.transaction?.status;
+    if (!invoiceNumber) {
+      throw new BadRequestException('Missing order.invoice_number in DOKU webhook');
+    }
+
+    const route = this.invoiceRouting.get(`DOKU:${invoiceNumber}`);
+    if (!route) {
+      throw new BadRequestException(`Unknown DOKU invoice route: ${invoiceNumber}`);
+    }
+
+    const order = this.orders.get(route.orderId)!;
+    if (order.status === 'PAID' || order.status === 'OVERBOOKED_REVIEW') {
+      return { status: order.status, orderId: order.id, idempotentReplay: true };
+    }
+
+    if (txStatus !== 'SUCCESS') {
+      return { status: order.status, orderId: order.id, idempotentReplay: false };
+    }
+
+    const confirm = await this.capacityService.confirmHoldOrReacquire(order.holdId, params.nowMs);
+    if (!confirm.confirmed) {
+      // Paid late after hold expiry & quota exhausted -> escalate without dropping payment!
+      order.status = 'OVERBOOKED_REVIEW';
+      return { status: order.status, orderId: order.id, idempotentReplay: false };
+    }
+
+    this.finalizePaidOrder(order);
+    return { status: order.status, orderId: order.id, idempotentReplay: false };
+  }
+
+  async resolveOverbookedOrder(params: {
+    organizationId: string;
+    orderId: string;
+    decision: 'APPROVE_OVERRIDE' | 'TRIGGER_REFUND';
+    supervisorUserId: string;
+    reasonCode: string;
+  }): Promise<OrderRecord> {
+    const order = this.getOrder(params.orderId, params.organizationId);
+    if (!order || order.status !== 'OVERBOOKED_REVIEW') {
+      throw new BadRequestException('Order is not in OVERBOOKED_REVIEW state');
+    }
+
+    this.auditService.validateEntry({
+      organizationId: params.organizationId,
+      destinationId: order.destinationId,
+      supervisorUserId: params.supervisorUserId,
+      action: params.decision === 'APPROVE_OVERRIDE' ? 'OVERBOOKED_APPROVE' : 'ORDER_REFUND',
+      entityType: 'order',
+      entityId: order.id,
+      reasonCode: params.reasonCode,
+    });
+
+    if (params.decision === 'APPROVE_OVERRIDE') {
+      await this.capacityService.forceConfirmOverbookedOverride(order.holdId);
+      this.finalizePaidOrder(order);
+    } else {
+      order.status = 'REFUNDED';
+    }
+    return order;
+  }
+
+  private finalizePaidOrder(order: OrderRecord): void {
+    order.status = 'PAID';
+    const issuedAt = Math.floor(Date.now() / 1000);
+
+    // 1. Issue Ed25519 Signed Multi-Entitlement / Group Master Tickets
+    for (const item of order.itemsInput) {
+      const product = this.catalogService.getProductOrThrow(item.productId, order.organizationId);
+      const mode = item.groupModeOverride ?? product.ticketModeDefault;
+
+      if (mode === 'GROUP_MASTER') {
+        const ticketId = randomUUID();
+        const scaledEntitlements: CompactEntitlementTuple[] = product.entitlements.map(
+          ([code, maxUses, apb]) => [code, maxUses === -1 ? -1 : maxUses * item.quantity, apb],
+        );
+        const qrTokenSigned = signQrTicketEd25519(
+          {
+            v: 1,
+            tid: ticketId,
+            oid: order.organizationId,
+            did: order.destinationId,
+            kid: this.serverSigningKey.keyId,
+            d: order.visitDate,
+            m: 'G',
+            e: scaledEntitlements,
+            iat: issuedAt,
+          },
+          this.serverSigningKey.privateKeyPem,
+        );
+        order.tickets.push({
+          id: ticketId,
+          orderId: order.id,
+          ticketCode: `GRP-${ticketId.slice(0, 8).toUpperCase()}`,
+          ticketMode: 'GROUP_MASTER',
+          validDate: order.visitDate,
+          signingKeyId: this.serverSigningKey.keyId,
+          qrTokenSigned,
+          entitlements: scaledEntitlements.map(([code, maxUses, apb]) => ({
+            attractionCode: code,
+            maxUses,
+            usedCount: 0,
+            antiPassbackMinutes: apb,
+          })),
+        });
+      } else {
+        for (let i = 0; i < item.quantity; i++) {
+          const ticketId = randomUUID();
+          const qrTokenSigned = signQrTicketEd25519(
+            {
+              v: 1,
+              tid: ticketId,
+              oid: order.organizationId,
+              did: order.destinationId,
+              kid: this.serverSigningKey.keyId,
+              d: order.visitDate,
+              m: 'I',
+              e: product.entitlements,
+              iat: issuedAt,
+            },
+            this.serverSigningKey.privateKeyPem,
+          );
+          order.tickets.push({
+            id: ticketId,
+            orderId: order.id,
+            ticketCode: `TKT-${ticketId.slice(0, 8).toUpperCase()}`,
+            ticketMode: 'INDIVIDUAL',
+            validDate: order.visitDate,
+            signingKeyId: this.serverSigningKey.keyId,
+            qrTokenSigned,
+            entitlements: product.entitlements.map(([code, maxUses, apb]) => ({
+              attractionCode: code,
+              maxUses,
+              usedCount: 0,
+              antiPassbackMinutes: apb,
+            })),
+          });
+        }
+      }
+    }
+
+    // 2. Book Append-Only Financial Ledger (Net Revenue per Cost Center + PBJT + Admin Fee)
+    for (const line of order.quote.lines) {
+      for (const alloc of line.allocations) {
+        order.ledgerEntries.push({
+          id: randomUUID(),
+          orderId: order.id,
+          costCenterId: alloc.costCenterId,
+          entryType: 'NET_REVENUE',
+          amountMinor: alloc.netDppMinor,
+          businessDate: order.visitDate,
+        });
+        if (alloc.taxMinor > 0) {
+          order.ledgerEntries.push({
+            id: randomUUID(),
+            orderId: order.id,
+            costCenterId: alloc.costCenterId,
+            entryType: `TAX_${alloc.taxType}`,
+            amountMinor: alloc.taxMinor,
+            businessDate: order.visitDate,
+          });
+        }
+      }
+    }
+
+    if (order.quote.adminFeeMinor > 0) {
+      order.ledgerEntries.push({
+        id: randomUUID(),
+        orderId: order.id,
+        costCenterId: null,
+        entryType: 'PAYMENT_ADMIN_FEE',
+        amountMinor: order.quote.adminFeeMinor,
+        businessDate: order.visitDate,
+      });
+    }
+  }
+}
