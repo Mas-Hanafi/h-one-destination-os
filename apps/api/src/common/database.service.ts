@@ -43,6 +43,23 @@ export class DatabaseService implements OnModuleDestroy {
     }
   }
 
+  async resolveDokuInvoiceRoute(
+    invoiceNumber: string,
+  ): Promise<{ organizationId: string; orderId: string } | null> {
+    if (!this.pool) return null;
+    try {
+      const res = await this.pool.query(
+        'SELECT organization_id, order_id FROM payment_invoice_routing WHERE provider = $1 AND provider_invoice_id = $2 LIMIT 1',
+        ['DOKU', invoiceNumber],
+      );
+      const row = res.rows[0] as { organization_id?: string; order_id?: string } | undefined;
+      if (!row?.organization_id || !row?.order_id) return null;
+      return { organizationId: row.organization_id, orderId: row.order_id };
+    } catch {
+      return null;
+    }
+  }
+
   async withTenant<T>(
     organizationId: string,
     fn: (tx: Parameters<Parameters<HoneDatabase['transaction']>[0]>[0]) => Promise<T>,

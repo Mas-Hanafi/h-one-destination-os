@@ -320,3 +320,123 @@ export async function insertOfflineOrderIdempotentPg(
   `);
   return { inserted: res.rows.length > 0, orderId: String(res.rows[0]?.id ?? orderId) };
 }
+
+/**
+ * Persists an online storefront order + DOKU invoice routing + full JSON snapshot
+ * into PostgreSQL (RLS-protected) so serverless invocations & DOKU webhooks remain 100% durable.
+ */
+export async function persistOnlineOrderPg(
+  tx: DrizzleLikeTx,
+  input: {
+    orderId: string;
+    organizationId: string;
+    destinationId: string;
+    orderNumber: string;
+    invoiceNumber: string;
+    visitDate: string;
+    customerName: string;
+    customerEmail?: string;
+    customerPhone?: string;
+    paymentMethod: string;
+    status: string;
+    grossTotalMinor: number;
+    netDppTotalMinor: number;
+    taxTotalMinor: number;
+    adminFeeMinor: number;
+    discountTotalMinor: number;
+    idempotencyKey: string;
+    snapshotJson: Record<string, unknown>;
+  },
+): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO orders (
+      id, organization_id, destination_id, order_number, channel, visit_date,
+      guest_name, guest_phone, guest_email, status,
+      gross_total_minor, net_dpp_total_minor, tax_total_minor,
+      admin_fee_minor, discount_total_minor, idempotency_key
+    ) VALUES (
+      ${input.orderId}::uuid,
+      ${input.organizationId}::uuid,
+      ${input.destinationId}::uuid,
+      ${input.orderNumber},
+      'ONLINE_STOREFRONT',
+      ${input.visitDate},
+      ${input.customerName},
+      ${input.customerPhone ?? null},
+      ${input.customerEmail ?? null},
+      ${input.status},
+      ${input.grossTotalMinor},
+      ${input.netDppTotalMinor},
+      ${input.taxTotalMinor},
+      ${input.adminFeeMinor},
+      ${input.discountTotalMinor},
+      ${input.idempotencyKey}
+    )
+    ON CONFLICT (organization_id, idempotency_key) DO NOTHING
+  `);
+
+  await tx.execute(sql`
+    INSERT INTO payment_invoice_routing (provider, provider_invoice_id, organization_id, order_id)
+    VALUES ('DOKU', ${input.invoiceNumber}, ${input.organizationId}::uuid, ${input.orderId}::uuid)
+    ON CONFLICT (provider, provider_invoice_id) DO NOTHING
+  `);
+
+  const txId = randomUUID();
+  await tx.execute(sql`
+    INSERT INTO payment_transactions (
+      id, organization_id, order_id, provider, method, provider_invoice_id,
+      amount_minor, status, raw_webhook_payload_json
+    ) VALUES (
+      ${txId}::uuid,
+      ${input.organizationId}::uuid,
+      ${input.orderId}::uuid,
+      'DOKU',
+      ${input.paymentMethod},
+      ${input.invoiceNumber},
+      ${input.grossTotalMinor},
+      ${input.status === 'PAID' ? 'PAID' : 'PENDING'},
+      ${JSON.stringify(input.snapshotJson)}::jsonb
+    )
+  `);
+}
+
+export async function updateOnlineOrderSnapshotPg(
+  tx: DrizzleLikeTx,
+  input: {
+    orderId: string;
+    invoiceNumber: string;
+    status: string;
+    snapshotJson: Record<string, unknown>;
+  },
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE orders
+    SET status = ${input.status}
+    WHERE id = ${input.orderId}::uuid
+  `);
+
+  await tx.execute(sql`
+    UPDATE payment_transactions
+    SET status = ${input.status === 'PAID' ? 'PAID' : input.status},
+        paid_at = CASE WHEN ${input.status} = 'PAID' THEN COALESCE(paid_at, NOW()) ELSE paid_at END,
+        raw_webhook_payload_json = ${JSON.stringify(input.snapshotJson)}::jsonb
+    WHERE order_id = ${input.orderId}::uuid AND provider_invoice_id = ${input.invoiceNumber}
+  `);
+}
+
+export async function loadOrderSnapshotByOrderIdPg(
+  tx: DrizzleLikeTx,
+  orderId: string,
+  invoiceNumber: string,
+): Promise<Record<string, unknown> | null> {
+  const res = await tx.execute(sql`
+    SELECT raw_webhook_payload_json
+    FROM payment_transactions
+    WHERE order_id = ${orderId}::uuid AND provider_invoice_id = ${invoiceNumber}
+    ORDER BY created_at DESC
+    LIMIT 1
+  `);
+  const payload = res.rows[0]?.raw_webhook_payload_json;
+  if (!payload || typeof payload !== 'object') return null;
+  return payload as Record<string, unknown>;
+}

@@ -234,14 +234,42 @@ export class OrdersController {
     }
 
     await this.ordersService.sendOrderInvoiceEmailIfConfigured(order, cfg.storefrontPublicUrl);
+    await this.ordersService.persistOrderUpdate(order);
     return order;
+  }
+
+  @Get('orders/by-invoice/:invoiceNumber')
+  @ApiOperation({ summary: 'Retrieve live order & E-Ticket status by DOKU invoice number' })
+  async getOrderByInvoice(@Param('invoiceNumber') invoiceNumber: string) {
+    const order = await this.ordersService.getOrderByInvoiceNumberAsync(invoiceNumber);
+    if (!order) {
+      throw new NotFoundException(`Order ${invoiceNumber} not found`);
+    }
+    return {
+      orderNumber: order.orderNumber,
+      invoiceNumber: order.invoiceNumber,
+      visitDate: order.visitDate,
+      status: order.status,
+      paymentMethod: order.paymentMethod,
+      customerName: order.customerName,
+      payableTotalMinor: order.quote.payableTotalMinor,
+      dokuCheckoutUrl: order.dokuCheckoutUrl,
+      dokuMode: order.dokuMode,
+      tickets: order.tickets.map((t) => ({
+        ticketCode: t.ticketCode,
+        ticketMode: t.ticketMode,
+        validDate: t.validDate,
+        qrTokenSigned: t.qrTokenSigned,
+        entitlementCount: t.entitlements.length,
+      })),
+    };
   }
 
   @Get('orders/:invoiceNumber/invoice.pdf')
   @Header('Content-Type', 'application/pdf')
   @ApiOperation({ summary: 'Download official A4 PDF invoice stamped on H ONE SaaS Hospitality letterhead' })
   async downloadInvoicePdf(@Param('invoiceNumber') invoiceNumber: string): Promise<StreamableFile> {
-    const order = this.ordersService.getOrderByInvoiceNumber(invoiceNumber);
+    const order = await this.ordersService.getOrderByInvoiceNumberAsync(invoiceNumber);
     if (!order) {
       throw new NotFoundException(`Invoice ${invoiceNumber} not found`);
     }
@@ -257,8 +285,8 @@ export class OrdersController {
   @Get('orders/:invoiceNumber/invoice.html')
   @Header('Content-Type', 'text/html; charset=utf-8')
   @ApiOperation({ summary: 'Preview branded H ONE SaaS Hospitality HTML invoice' })
-  previewInvoiceHtml(@Param('invoiceNumber') invoiceNumber: string): string {
-    const order = this.ordersService.getOrderByInvoiceNumber(invoiceNumber);
+  async previewInvoiceHtml(@Param('invoiceNumber') invoiceNumber: string): Promise<string> {
+    const order = await this.ordersService.getOrderByInvoiceNumberAsync(invoiceNumber);
     if (!order) {
       throw new NotFoundException(`Invoice ${invoiceNumber} not found`);
     }

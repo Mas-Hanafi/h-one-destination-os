@@ -22,7 +22,10 @@ import { posDb, type LocalDeviceKeyRecord } from './db/local-db.ts';
 
 type PosCategoryTab = 'BUNDLES' | 'ENTRANCE_GROUP' | DemoZoneCode;
 
-const API_BASE = 'http://localhost:4000/api/v1';
+const API_BASE = (
+  ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_URL ??
+    'http://localhost:4000/api/v1') as string
+).replace(/\/+$/, '');
 
 interface IssuedReceipt {
   orderNumber: string;

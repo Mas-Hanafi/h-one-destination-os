@@ -56,6 +56,8 @@ function escapeHtml(value: string): string {
 function resolveDefaultLetterheadPath(): string | null {
   const candidates = [
     resolve(import.meta.dirname, '../../assets/hone-invoice-letterhead.pdf'),
+    resolve(process.cwd(), 'assets/hone-invoice-letterhead.pdf'),
+    resolve(process.cwd(), 'apps/api/assets/hone-invoice-letterhead.pdf'),
     resolve(process.cwd(), 'packages/integrations/assets/hone-invoice-letterhead.pdf'),
     resolve(process.cwd(), '../../packages/integrations/assets/hone-invoice-letterhead.pdf'),
   ];
@@ -68,6 +70,8 @@ function resolveDefaultLetterheadPath(): string | null {
 export function loadHoneLogoPngBase64(): string | null {
   const candidates = [
     resolve(import.meta.dirname, '../../assets/hone-logo.png'),
+    resolve(process.cwd(), 'assets/hone-logo.png'),
+    resolve(process.cwd(), 'apps/api/assets/hone-logo.png'),
     resolve(process.cwd(), 'packages/integrations/assets/hone-logo.png'),
     resolve(process.cwd(), '../../packages/integrations/assets/hone-logo.png'),
   ];

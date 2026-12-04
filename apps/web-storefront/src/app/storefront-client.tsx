@@ -18,7 +18,7 @@ import {
 } from '@hone/domain';
 import { formatIdr } from '@hone/ui';
 
-const API_BASE = 'http://localhost:4000/api/v1';
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/+$/, '');
 
 type StorefrontFilter = 'FEATURED' | 'ALL_IN' | 'TERUSAN' | 'ENTRANCE' | 'RIDES';
 

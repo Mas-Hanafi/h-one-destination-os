@@ -63,17 +63,23 @@ export async function runDatabaseBootstrap(adminDatabaseUrl: string): Promise<vo
       }
     }
 
-    // Ensure hone_app non-superuser role exists for RLS enforcement
+    // Ensure hone_app non-superuser role exists for RLS enforcement (graceful on managed Neon/Supabase)
     await client.query(`
       DO $$
       BEGIN
         IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'hone_app') THEN
-          CREATE ROLE hone_app LOGIN PASSWORD 'hone_app_secret' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+          BEGIN
+            CREATE ROLE hone_app LOGIN PASSWORD 'hone_app_secret' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+          EXCEPTION WHEN insufficient_privilege THEN
+            RAISE NOTICE 'Skipping CREATE ROLE hone_app on managed PostgreSQL (FORCE RLS still applies to non-superuser owner)';
+          END;
+        END IF;
+        IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'hone_app') THEN
+          GRANT USAGE ON SCHEMA public TO hone_app;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO hone_app;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO hone_app;
         END IF;
       END $$;
-      GRANT USAGE ON SCHEMA public TO hone_app;
-      GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO hone_app;
-      GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO hone_app;
     `);
 
     // Apply idempotent RLS policies + narrow SECURITY DEFINER lookup functions

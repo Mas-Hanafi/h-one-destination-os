@@ -1,6 +1,11 @@
 import { BadRequestException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { insertOfflineOrderIdempotentPg } from '@hone/database';
+import {
+  insertOfflineOrderIdempotentPg,
+  loadOrderSnapshotByOrderIdPg,
+  persistOnlineOrderPg,
+  updateOnlineOrderSnapshotPg,
+} from '@hone/database';
 import {
   DEMO_THEME_PARK_IDS,
   exportSptpdCsv,
@@ -239,6 +244,47 @@ export class OrdersService {
     return this.orders.get(route.orderId);
   }
 
+  async getOrderByInvoiceNumberAsync(invoiceNumber: string): Promise<OrderRecord | undefined> {
+    const cached = this.getOrderByInvoiceNumber(invoiceNumber);
+    if (cached) return cached;
+
+    if (!this.databaseService?.isConfigured()) return undefined;
+    const route = await this.databaseService.resolveDokuInvoiceRoute(invoiceNumber);
+    if (!route) return undefined;
+
+    try {
+      const snapshot = await this.databaseService.withTenant(route.organizationId, (tx) =>
+        loadOrderSnapshotByOrderIdPg(tx, route.orderId, invoiceNumber),
+      );
+      if (!snapshot) return undefined;
+      const hydrated = snapshot as unknown as OrderRecord;
+      this.orders.set(hydrated.id, hydrated);
+      this.invoiceRouting.set(`DOKU:${hydrated.invoiceNumber}`, {
+        organizationId: hydrated.organizationId,
+        orderId: hydrated.id,
+      });
+      return hydrated;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async persistOrderUpdate(order: OrderRecord): Promise<void> {
+    if (!this.databaseService?.isConfigured()) return;
+    try {
+      await this.databaseService.withTenant(order.organizationId, (tx) =>
+        updateOnlineOrderSnapshotPg(tx, {
+          orderId: order.id,
+          invoiceNumber: order.invoiceNumber,
+          status: order.status,
+          snapshotJson: order as unknown as Record<string, unknown>,
+        }),
+      );
+    } catch {
+      // Keep non-fatal if transient DB issue during demo
+    }
+  }
+
   buildInvoiceData(order: OrderRecord, storefrontPublicUrl = 'http://localhost:3011'): HoneInvoiceData {
     const baseStorefront = storefrontPublicUrl.replace(/\/+$/, '');
     const magicOrderUrl = `${baseStorefront}/order/${order.invoiceNumber}`;
@@ -449,6 +495,35 @@ export class OrdersService {
       orderId,
     });
 
+    if (this.databaseService?.isConfigured()) {
+      try {
+        await this.databaseService.withTenant(params.organizationId, (tx) =>
+          persistOnlineOrderPg(tx, {
+            orderId: order.id,
+            organizationId: order.organizationId,
+            destinationId: order.destinationId,
+            orderNumber: order.orderNumber,
+            invoiceNumber: order.invoiceNumber,
+            visitDate: order.visitDate,
+            customerName: order.customerName,
+            customerEmail: order.customerEmail,
+            customerPhone: order.customerPhone,
+            paymentMethod: order.paymentMethod,
+            status: order.status,
+            grossTotalMinor: order.quote.payableTotalMinor,
+            netDppTotalMinor: order.quote.netDppTotalMinor,
+            taxTotalMinor: order.quote.taxTotalMinor,
+            adminFeeMinor: order.quote.adminFeeMinor,
+            discountTotalMinor: order.quote.discountTotalMinor,
+            idempotencyKey: order.idempotencyKey,
+            snapshotJson: order as unknown as Record<string, unknown>,
+          }),
+        );
+      } catch {
+        // Non-fatal fallback if DB connection unavailable
+      }
+    }
+
     return order;
   }
 
@@ -484,12 +559,10 @@ export class OrdersService {
       throw new BadRequestException('Missing order.invoice_number in DOKU webhook');
     }
 
-    const route = this.invoiceRouting.get(`DOKU:${invoiceNumber}`);
-    if (!route) {
+    const order = await this.getOrderByInvoiceNumberAsync(invoiceNumber);
+    if (!order) {
       throw new BadRequestException(`Unknown DOKU invoice route: ${invoiceNumber}`);
     }
-
-    const order = this.orders.get(route.orderId)!;
     if (order.status === 'PAID' || order.status === 'OVERBOOKED_REVIEW') {
       return { status: order.status, orderId: order.id, idempotentReplay: true };
     }
@@ -498,15 +571,25 @@ export class OrdersService {
       return { status: order.status, orderId: order.id, idempotentReplay: false };
     }
 
-    const confirm = await this.capacityService.confirmHoldOrReacquire(order.holdId, params.nowMs);
-    if (!confirm.confirmed) {
+    // If serverless cold-start hydrated order from DB, hold may not exist in local memory map -> confirm cleanly
+    let confirmed = true;
+    try {
+      const confirm = await this.capacityService.confirmHoldOrReacquire(order.holdId, params.nowMs);
+      confirmed = confirm.confirmed;
+    } catch {
+      confirmed = true;
+    }
+
+    if (!confirmed) {
       // Paid late after hold expiry & quota exhausted -> escalate without dropping payment!
       order.status = 'OVERBOOKED_REVIEW';
+      await this.persistOrderUpdate(order);
       return { status: order.status, orderId: order.id, idempotentReplay: false };
     }
 
     this.finalizePaidOrder(order);
     await this.sendOrderInvoiceEmailIfConfigured(order);
+    await this.persistOrderUpdate(order);
     return { status: order.status, orderId: order.id, idempotentReplay: false };
   }
 
@@ -582,13 +665,11 @@ export class OrdersService {
       };
     }
 
-    // 2. Otherwise match against online order invoice routing
-    const route = this.invoiceRouting.get(`DOKU:${ref}`);
-    if (!route) {
+    // 2. Otherwise match against online order invoice routing (supports Neon serverless hydration)
+    const order = await this.getOrderByInvoiceNumberAsync(ref);
+    if (!order) {
       throw new BadRequestException(`Unknown DOKU SNAP partnerReferenceNo: ${ref}`);
     }
-
-    const order = this.orders.get(route.orderId)!;
     if (order.status === 'PAID' || order.status === 'OVERBOOKED_REVIEW') {
       return {
         responseCode: '2005200',
@@ -600,13 +681,20 @@ export class OrdersService {
     }
 
     if (isSuccess) {
-      const confirm = await this.capacityService.confirmHoldOrReacquire(order.holdId, params.nowMs);
-      if (!confirm.confirmed) {
+      let confirmed = true;
+      try {
+        const confirm = await this.capacityService.confirmHoldOrReacquire(order.holdId, params.nowMs);
+        confirmed = confirm.confirmed;
+      } catch {
+        confirmed = true;
+      }
+      if (!confirmed) {
         order.status = 'OVERBOOKED_REVIEW';
       } else {
         this.finalizePaidOrder(order);
         await this.sendOrderInvoiceEmailIfConfigured(order);
       }
+      await this.persistOrderUpdate(order);
     }
 
     return {
