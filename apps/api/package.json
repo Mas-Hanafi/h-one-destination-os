@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "nest start --watch",
     "start": "node dist/main.js",
-    "build": "nest build && node -e \"import('node:fs').then(fs => { fs.mkdirSync('./assets', { recursive: true }); for (const f of ['hone-invoice-letterhead.pdf', 'hone-logo.png']) { const src = '../../packages/integrations/assets/' + f; if (fs.existsSync(src)) fs.copyFileSync(src, './assets/' + f); } })\"",
+    "build": "nest build && node ./scripts/build-vercel.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "echo 'lint ready'",
     "test": "tsc -p tsconfig.json && node --test ./dist/modules/auth/security.test.js ./dist/modules/orders/m2-core.test.js ./dist/modules/admission/m4-m5.test.js"
@@ -24,8 +24,13 @@
     "@nestjs/platform-express": "^11.0.12",
     "@nestjs/swagger": "^11.0.7",
     "bullmq": "^5.43.0",
+    "drizzle-orm": "^0.41.0",
     "express": "^5.3.0",
     "ioredis": "^5.6.0",
+    "nodemailer": "^10.6.3",
+    "pdf-lib": "^1.17.1",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   },
@@ -33,6 +38,7 @@
     "@nestjs/cli": "^11.0.5",
     "@types/express": "^5.0.6",
     "@types/node": "^22.13.10",
+    "esbuild": "^0.28.2",
     "typescript": "^5.8.0"
   }
 }
