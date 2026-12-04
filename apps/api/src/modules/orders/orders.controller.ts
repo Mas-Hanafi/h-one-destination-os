@@ -5,16 +5,23 @@ import {
   Get,
   Header,
   Headers,
+  NotFoundException,
   Param,
   Post,
   Query,
   Req,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { DokuPaymentAdapter, DokuSnapAdapter } from '@hone/integrations';
+import {
+  DokuPaymentAdapter,
+  DokuSnapAdapter,
+  generateHoneInvoicePdf,
+  renderHoneInvoiceEmailHtml,
+} from '@hone/integrations';
 import { RequirePermission, ScopedRbacGuard } from '../auth/rbac.guard.ts';
 import { DEMO_THEME_PARK_IDS } from '../catalog/catalog.service.ts';
 import { OrdersService, type PosQrisSessionRecord } from './orders.service.ts';
@@ -120,9 +127,10 @@ export class OrdersController {
   }
 
   @Get('orders/doku-config-status')
-  @ApiOperation({ summary: 'Inspect non-secret DOKU Checkout & SNAP Sandbox/Production readiness' })
+  @ApiOperation({ summary: 'Inspect non-secret DOKU Checkout, SNAP & Resend email readiness' })
   getDokuConfigStatus() {
     const cfg = this.getDokuRuntime();
+    const resendReady = isConfiguredValue(process.env.RESEND_API_KEY);
     return {
       env: cfg.env,
       baseUrl: cfg.baseUrl,
@@ -130,6 +138,8 @@ export class OrdersController {
       checkoutReady: cfg.checkoutReady,
       snapReady: cfg.snapReady,
       snapKeyPresent: cfg.privateKeyPem !== null,
+      resendReady,
+      resendFrom: process.env.RESEND_FROM_EMAIL ?? 'H ONE SaaS Hospitality <onboarding@resend.dev>',
       webhookPaths: {
         checkout: cfg.checkoutWebhookPath,
         snap: cfg.snapWebhookPath,
@@ -166,6 +176,9 @@ export class OrdersController {
       paymentMethod: body.paymentMethod,
       idempotencyKey: body.idempotencyKey,
       promoCode: body.promoCode,
+      customerName: body.customerName,
+      customerEmail: body.customerEmail,
+      customerPhone: body.customerPhone,
     });
 
     const cfg = this.getDokuRuntime();
@@ -173,6 +186,7 @@ export class OrdersController {
       order.dokuMode = 'LOCAL_SIMULATION';
       order.dokuNotice =
         'DOKU_SECRET_KEY belum diisi di .env — aktifkan dengan Secret Key dari DOKU Sandbox Dashboard -> Integrations.';
+      await this.ordersService.sendOrderInvoiceEmailIfConfigured(order, cfg.storefrontPublicUrl);
       return order;
     }
 
@@ -219,7 +233,39 @@ export class OrdersController {
       }
     }
 
+    await this.ordersService.sendOrderInvoiceEmailIfConfigured(order, cfg.storefrontPublicUrl);
     return order;
+  }
+
+  @Get('orders/:invoiceNumber/invoice.pdf')
+  @Header('Content-Type', 'application/pdf')
+  @ApiOperation({ summary: 'Download official A4 PDF invoice stamped on H ONE SaaS Hospitality letterhead' })
+  async downloadInvoicePdf(@Param('invoiceNumber') invoiceNumber: string): Promise<StreamableFile> {
+    const order = this.ordersService.getOrderByInvoiceNumber(invoiceNumber);
+    if (!order) {
+      throw new NotFoundException(`Invoice ${invoiceNumber} not found`);
+    }
+    const cfg = this.getDokuRuntime();
+    const invoiceData = this.ordersService.buildInvoiceData(order, cfg.storefrontPublicUrl);
+    const pdfBytes = await generateHoneInvoicePdf(invoiceData);
+    return new StreamableFile(pdfBytes, {
+      type: 'application/pdf',
+      disposition: `inline; filename="Invoice-${order.invoiceNumber}.pdf"`,
+    });
+  }
+
+  @Get('orders/:invoiceNumber/invoice.html')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  @ApiOperation({ summary: 'Preview branded H ONE SaaS Hospitality HTML invoice' })
+  previewInvoiceHtml(@Param('invoiceNumber') invoiceNumber: string): string {
+    const order = this.ordersService.getOrderByInvoiceNumber(invoiceNumber);
+    if (!order) {
+      throw new NotFoundException(`Invoice ${invoiceNumber} not found`);
+    }
+    const cfg = this.getDokuRuntime();
+    return renderHoneInvoiceEmailHtml(
+      this.ordersService.buildInvoiceData(order, cfg.storefrontPublicUrl),
+    );
   }
 
   @Get('orders/doku-status/:invoiceNumber')
@@ -253,6 +299,7 @@ export class OrdersController {
     const liveMode = cfg.env === 'production' ? 'LIVE_PRODUCTION' : 'LIVE_SANDBOX';
 
     // 1. Primary path: Production-parity DOKU Direct API SNAP (RSA-2048 B2B + HMAC-SHA512 QRIS MPM)
+    let snapFallbackNotice: string | undefined;
     const snapAdapter = this.getSnapAdapter();
     if (cfg.snapReady && snapAdapter) {
       try {
@@ -260,7 +307,7 @@ export class OrdersController {
           partnerReferenceNo: invoiceNumber,
           amountMinor: body.amountMinor,
           expiryMinutes,
-          terminalId: body.terminalId ?? 'POS-LOKET-01',
+          terminalId: body.terminalId ?? process.env.DOKU_SNAP_TERMINAL_ID ?? 'A01',
         });
         return this.ordersService.savePosQrisSession({
           invoiceNumber,
@@ -273,24 +320,11 @@ export class OrdersController {
           dokuMode: liveMode,
         });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        // Fall through to Checkout QRIS or simulation with clear diagnostic notice
-        const fallbackPayload = `00020101021226610014ID.CO.DOKU.WWW011893600899000000000152047996530336054${String(String(Math.round(body.amountMinor)).length).padStart(2, '0')}${Math.round(body.amountMinor)}5802ID5916H ONE THEME PARK6010YOGYAKARTA62200116${invoiceNumber.slice(-16)}6304DEMO`;
-        return this.ordersService.savePosQrisSession({
-          invoiceNumber,
-          referenceNo: `SIM-${invoiceNumber}`,
-          amountMinor: body.amountMinor,
-          qrContent: fallbackPayload,
-          expiresAtIso: new Date(Date.now() + expiryMinutes * 60_000).toISOString(),
-          status: 'PENDING',
-          provider: 'LOCAL_SIMULATION',
-          dokuMode: 'LOCAL_SIMULATION',
-          notice: `DOKU SNAP error (pastikan Public Key sudah di-upload ke Dashboard SNAP): ${msg}`,
-        });
+        snapFallbackNotice = err instanceof Error ? err.message : String(err);
       }
     }
 
-    // 2. Secondary path: DOKU Checkout QRIS if Secret Key is configured without SNAP RSA key
+    // 2. Secondary path: Live DOKU Checkout QRIS (works immediately with Sandbox Client-Id + Secret Key)
     if (cfg.checkoutReady) {
       try {
         const res = await this.createCheckoutAdapter().createDynamicQris({
@@ -307,6 +341,9 @@ export class OrdersController {
           status: 'PENDING',
           provider: 'DOKU_CHECKOUT_QRIS',
           dokuMode: liveMode,
+          notice: snapFallbackNotice
+            ? `Menggunakan DOKU Checkout QRIS Live (SNAP MID QRIS belum aktif: ${snapFallbackNotice})`
+            : undefined,
         });
       } catch {
         // Fall through to local simulation below

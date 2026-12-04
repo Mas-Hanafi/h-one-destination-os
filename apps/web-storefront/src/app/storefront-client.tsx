@@ -36,6 +36,7 @@ export function StorefrontClient() {
   const [promoCode, setPromoCode] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'QRIS' | 'VIRTUAL_ACCOUNT'>('QRIS');
   const [guestName, setGuestName] = useState('');
+  const [guestEmail, setGuestEmail] = useState('');
   const [guestWa, setGuestWa] = useState('');
   const [pdpAgreed, setPdpAgreed] = useState(true);
   const [checkoutResult, setCheckoutResult] = useState<{
@@ -46,6 +47,13 @@ export function StorefrontClient() {
     dokuCheckoutUrl?: string;
     dokuMode?: 'LIVE_SANDBOX' | 'LIVE_PRODUCTION' | 'LOCAL_SIMULATION';
     dokuNotice?: string;
+    emailDelivery?: {
+      provider: string;
+      status: string;
+      to?: string;
+      messageId?: string;
+      reason?: string;
+    };
   } | null>(null);
 
   const visibleProducts = useMemo(() => {
@@ -112,6 +120,9 @@ export function StorefrontClient() {
     let dokuCheckoutUrl: string | undefined;
     let dokuMode: 'LIVE_SANDBOX' | 'LIVE_PRODUCTION' | 'LOCAL_SIMULATION' | undefined;
     let dokuNotice: string | undefined;
+    let emailDelivery:
+      | { provider: string; status: string; to?: string; messageId?: string; reason?: string }
+      | undefined;
 
     try {
       const res = await fetch(`${API_BASE}/orders`, {
@@ -125,6 +136,7 @@ export function StorefrontClient() {
           paymentMethod,
           promoCode: promoCode.trim() || undefined,
           customerName: guestName.trim() || undefined,
+          customerEmail: guestEmail.trim() || undefined,
           customerPhone: guestWa.trim() || undefined,
           idempotencyKey: `sf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         }),
@@ -136,12 +148,20 @@ export function StorefrontClient() {
           dokuCheckoutUrl?: string;
           dokuMode?: 'LIVE_SANDBOX' | 'LIVE_PRODUCTION' | 'LOCAL_SIMULATION';
           dokuNotice?: string;
+          emailDelivery?: {
+            provider: string;
+            status: string;
+            to?: string;
+            messageId?: string;
+            reason?: string;
+          };
         };
         if (data.orderNumber) orderNumber = data.orderNumber;
         if (data.invoiceNumber) invoiceNumber = data.invoiceNumber;
         dokuCheckoutUrl = data.dokuCheckoutUrl;
         dokuMode = data.dokuMode;
         dokuNotice = data.dokuNotice;
+        emailDelivery = data.emailDelivery;
         apiBacked = true;
       }
     } catch {
@@ -160,6 +180,7 @@ export function StorefrontClient() {
       dokuCheckoutUrl,
       dokuMode,
       dokuNotice,
+      emailDelivery,
     });
   };
 
@@ -364,6 +385,13 @@ export function StorefrontClient() {
               onChange={(e) => setGuestName(e.target.value)}
             />
             <input
+              type="email"
+              className="neu-input"
+              placeholder="Email Pengunjung (terima Invoice PDF H ONE via Resend)"
+              value={guestEmail}
+              onChange={(e) => setGuestEmail(e.target.value)}
+            />
+            <input
               className="neu-input"
               placeholder="Nomor WhatsApp (kirim tiket QR instan)"
               value={guestWa}
@@ -469,6 +497,23 @@ export function StorefrontClient() {
                     {checkoutResult.dokuNotice}
                   </div>
                 )}
+                {checkoutResult.emailDelivery && (
+                  <div
+                    style={{
+                      color:
+                        checkoutResult.emailDelivery.status === 'SENT'
+                          ? 'var(--hone-primary)'
+                          : 'var(--hone-muted)',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      marginTop: 6,
+                    }}
+                  >
+                    {checkoutResult.emailDelivery.status === 'SENT'
+                      ? `✓ Invoice PDF H ONE terkirim otomatis via Resend ke ${checkoutResult.emailDelivery.to}`
+                      : `Email Invoice (${checkoutResult.emailDelivery.status}): ${checkoutResult.emailDelivery.reason ?? ''}`}
+                  </div>
+                )}
               </div>
               {checkoutResult.dokuCheckoutUrl && (
                 <a
@@ -479,6 +524,17 @@ export function StorefrontClient() {
                   style={{ textDecoration: 'none', width: '100%' }}
                 >
                   Bayar Sekarang di Halaman DOKU Checkout →
+                </a>
+              )}
+              {checkoutResult.apiBacked && (
+                <a
+                  href={`${API_BASE}/orders/${checkoutResult.invoiceNumber}/invoice.pdf`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="neu-btn"
+                  style={{ textDecoration: 'none', width: '100%' }}
+                >
+                  Lihat / Unduh Invoice H ONE (PDF)
                 </a>
               )}
               <img

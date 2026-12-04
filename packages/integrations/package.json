@@ -8,14 +8,17 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "echo 'lint ready'",
-    "test": "node --test ./src/payment/doku-adapter.test.ts ./src/payment/doku-snap-adapter.test.ts"
+    "test": "node --test ./src/payment/doku-adapter.test.ts ./src/payment/doku-snap-adapter.test.ts ./src/invoice/hone-invoice-resend.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",
     "@types/nodemailer": "^8.0.2",
+    "@types/qrcode": "^1.5.6",
     "typescript": "^5.8.0"
   },
   "dependencies": {
-    "nodemailer": "^10.6.3"
+    "nodemailer": "^10.6.3",
+    "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4"
   }
 }

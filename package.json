@@ -19,6 +19,7 @@
     "db:migrate": "pnpm --filter @hone/database db:migrate",
     "doku:keygen": "node scripts/generate-doku-snap-keys.mjs",
     "doku:test-sandbox": "node scripts/test-doku-sandbox.mjs",
+    "resend:test": "node scripts/test-resend-invoice.mjs",
     "infra:up": "docker compose -f infrastructure/docker/docker-compose.yml up -d",
     "infra:down": "docker compose -f infrastructure/docker/docker-compose.yml down"
   },

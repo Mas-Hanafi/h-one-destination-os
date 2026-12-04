@@ -10,7 +10,7 @@ export interface TicketDeliveryPayload {
 }
 
 export interface NotificationAdapter {
-  readonly channel: 'EMAIL_SMTP' | 'WHATSAPP';
+  readonly channel: 'EMAIL_SMTP' | 'EMAIL_RESEND' | 'WHATSAPP';
   sendTicketPass(payload: TicketDeliveryPayload): Promise<{ externalMessageId?: string }>;
 }
 

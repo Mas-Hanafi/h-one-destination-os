@@ -8,7 +8,12 @@ import {
   type OrderQuoteResult,
   type SptpdLedgerRow,
 } from '@hone/domain';
-import { DokuPaymentAdapter, DokuSnapAdapter } from '@hone/integrations';
+import {
+  DokuPaymentAdapter,
+  DokuSnapAdapter,
+  ResendEmailAdapter,
+  type HoneInvoiceData,
+} from '@hone/integrations';
 import { generateEd25519KeyPair, signQrTicketEd25519 } from '../../common/crypto.ts';
 import { DatabaseService } from '../../common/database.service.ts';
 import { AdmissionService } from '../admission/admission.service.ts';
@@ -49,6 +54,14 @@ export interface LedgerEntryRecord {
   businessDate: string;
 }
 
+export interface EmailDeliveryStatus {
+  provider: 'RESEND' | 'NONE';
+  status: 'SENT' | 'SKIPPED' | 'FAILED';
+  to?: string;
+  messageId?: string;
+  reason?: string;
+}
+
 export interface OrderRecord {
   id: string;
   organizationId: string;
@@ -57,6 +70,11 @@ export interface OrderRecord {
   invoiceNumber: string;
   channel: 'ONLINE_STOREFRONT' | 'POS_WALKIN' | 'B2B_GROUP';
   visitDate: string;
+  createdAtIso: string;
+  paymentMethod: CapacityPaymentMethod;
+  customerName: string;
+  customerEmail?: string;
+  customerPhone?: string;
   status: OrderStatus;
   quote: OrderQuoteResult;
   holdId: string;
@@ -72,6 +90,7 @@ export interface OrderRecord {
   dokuExpiresAtIso?: string;
   dokuMode?: 'LIVE_SANDBOX' | 'LIVE_PRODUCTION' | 'LOCAL_SIMULATION';
   dokuNotice?: string;
+  emailDelivery?: EmailDeliveryStatus;
 }
 
 export interface PosQrisSessionRecord {
@@ -214,6 +233,103 @@ export class OrdersService {
     return order;
   }
 
+  getOrderByInvoiceNumber(invoiceNumber: string): OrderRecord | undefined {
+    const route = this.invoiceRouting.get(`DOKU:${invoiceNumber}`);
+    if (!route) return undefined;
+    return this.orders.get(route.orderId);
+  }
+
+  buildInvoiceData(order: OrderRecord, storefrontPublicUrl = 'http://localhost:3001'): HoneInvoiceData {
+    const baseStorefront = storefrontPublicUrl.replace(/\/+$/, '');
+    const magicOrderUrl = `${baseStorefront}/order/${order.invoiceNumber}`;
+    return {
+      invoiceNumber: order.invoiceNumber,
+      orderNumber: order.orderNumber,
+      issuedAtIso: order.createdAtIso,
+      visitDate: order.visitDate,
+      destinationName: DEMO_THEME_PARK_IDS.destinationName,
+      npwpd: DEMO_THEME_PARK_IDS.npwpd,
+      status:
+        order.status === 'PAID' ||
+        order.status === 'OVERBOOKED_REVIEW' ||
+        order.status === 'REFUNDED'
+          ? order.status
+          : 'PENDING_PAYMENT',
+      paymentMethod: order.paymentMethod,
+      customerName: order.customerName,
+      customerEmail: order.customerEmail,
+      customerPhone: order.customerPhone,
+      lines: order.quote.lines.map((line) => ({
+        name: line.productName,
+        quantity: line.quantity,
+        unitPriceMinor: Math.round(line.grossAfterDiscountMinor / Math.max(1, line.quantity)),
+        subtotalMinor: line.grossAfterDiscountMinor,
+      })),
+      subtotalGrossMinor: order.quote.subtotalGrossMinor,
+      discountTotalMinor: order.quote.discountTotalMinor,
+      netDppTotalMinor: order.quote.netDppTotalMinor,
+      taxTotalMinor: order.quote.taxTotalMinor,
+      adminFeeMinor: order.quote.adminFeeMinor,
+      payableTotalMinor: order.quote.payableTotalMinor,
+      dokuCheckoutUrl: order.dokuCheckoutUrl,
+      magicOrderUrl,
+      qrPayload: order.tickets[0]?.qrTokenSigned ?? order.dokuCheckoutUrl ?? magicOrderUrl,
+    };
+  }
+
+  async sendOrderInvoiceEmailIfConfigured(
+    order: OrderRecord,
+    storefrontPublicUrl = process.env.STOREFRONT_PUBLIC_URL ?? 'http://localhost:3001',
+  ): Promise<EmailDeliveryStatus> {
+    if (!order.customerEmail) {
+      const skipped: EmailDeliveryStatus = {
+        provider: 'NONE',
+        status: 'SKIPPED',
+        reason: 'Email pengunjung belum diisi',
+      };
+      order.emailDelivery = skipped;
+      return skipped;
+    }
+
+    const apiKey = process.env.RESEND_API_KEY?.trim() ?? '';
+    if (!apiKey || apiKey.includes('XXXX') || apiKey.includes('PASTE_YOUR')) {
+      const skipped: EmailDeliveryStatus = {
+        provider: 'NONE',
+        status: 'SKIPPED',
+        to: order.customerEmail,
+        reason: 'RESEND_API_KEY belum diisi di .env',
+      };
+      order.emailDelivery = skipped;
+      return skipped;
+    }
+
+    const from =
+      process.env.RESEND_FROM_EMAIL?.trim() || 'H ONE SaaS Hospitality <onboarding@resend.dev>';
+
+    try {
+      const resend = new ResendEmailAdapter({ apiKey, from });
+      const invoiceData = this.buildInvoiceData(order, storefrontPublicUrl);
+      const sent = await resend.sendInvoiceEmail(invoiceData, { attachPdf: true });
+      const status: EmailDeliveryStatus = {
+        provider: 'RESEND',
+        status: 'SENT',
+        to: order.customerEmail,
+        messageId: sent?.id,
+      };
+      order.emailDelivery = status;
+      return status;
+    } catch (err) {
+      const failed: EmailDeliveryStatus = {
+        provider: 'RESEND',
+        status: 'FAILED',
+        to: order.customerEmail,
+        reason: err instanceof Error ? err.message : String(err),
+      };
+      order.emailDelivery = failed;
+      return failed;
+    }
+  }
+
   async createOnlineOrder(params: {
     organizationId: string;
     destinationId: string;
@@ -226,6 +342,9 @@ export class OrdersService {
     paymentMethod: CapacityPaymentMethod;
     idempotencyKey: string;
     promoCode?: string;
+    customerName?: string;
+    customerEmail?: string;
+    customerPhone?: string;
     onlineAdminFeeMode?: 'MERCHANT_ABSORBED' | 'BUYER_PAID';
     onlineAdminFeeMinor?: number;
     nowMs?: number;
@@ -270,6 +389,11 @@ export class OrdersService {
       invoiceNumber,
       channel: 'ONLINE_STOREFRONT',
       visitDate: params.visitDate,
+      createdAtIso: new Date(params.nowMs ?? Date.now()).toISOString(),
+      paymentMethod: params.paymentMethod,
+      customerName: params.customerName?.trim() || 'Pengunjung H One Theme Park',
+      customerEmail: params.customerEmail?.trim() || undefined,
+      customerPhone: params.customerPhone?.trim() || undefined,
       status: 'PENDING_PAYMENT',
       quote,
       holdId: hold.id,
@@ -343,6 +467,7 @@ export class OrdersService {
     }
 
     this.finalizePaidOrder(order);
+    await this.sendOrderInvoiceEmailIfConfigured(order);
     return { status: order.status, orderId: order.id, idempotentReplay: false };
   }
 
@@ -441,6 +566,7 @@ export class OrdersService {
         order.status = 'OVERBOOKED_REVIEW';
       } else {
         this.finalizePaidOrder(order);
+        await this.sendOrderInvoiceEmailIfConfigured(order);
       }
     }
 

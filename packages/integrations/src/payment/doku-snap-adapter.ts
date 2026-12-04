@@ -308,6 +308,9 @@ export class DokuSnapAdapter {
       merchantId: input.merchantId ?? this.config.merchantId ?? this.config.clientId,
       feeType: input.feeType ?? '1',
       validityPeriod,
+      additionalInfo: {
+        postalCode: '55881',
+      },
     };
     if (input.terminalId) {
       payload.terminalId = input.terminalId;
