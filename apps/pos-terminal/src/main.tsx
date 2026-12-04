@@ -38,6 +38,18 @@ interface IssuedReceipt {
   issuedOffline: boolean;
 }
 
+interface PendingSnapQris {
+  invoiceNumber: string;
+  referenceNo: string;
+  amountMinor: number;
+  qrContent: string;
+  qrImageDataUrl: string;
+  provider: string;
+  dokuMode: string;
+  status: string;
+  notice?: string;
+}
+
 function PosApp() {
   const [isOffline, setIsOffline] = useState(false);
   const [activeTab, setActiveTab] = useState<PosCategoryTab>('BUNDLES');
@@ -47,6 +59,8 @@ function PosApp() {
   const [syncNote, setSyncNote] = useState('');
   const [deviceKey, setDeviceKey] = useState<LocalDeviceKeyRecord | null>(null);
   const [keySyncStatus, setKeySyncStatus] = useState<'INIT' | 'SYNCED' | 'LOCAL_ONLY'>('INIT');
+  const [pendingQris, setPendingQris] = useState<PendingSnapQris | null>(null);
+  const [qrisLoading, setQrisLoading] = useState(false);
   const [lastReceipt, setLastReceipt] = useState<IssuedReceipt | null>(null);
   const [copiedMsg, setCopiedMsg] = useState('');
   const [showBlindClose, setShowBlindClose] = useState(false);
@@ -190,9 +204,8 @@ function PosApp() {
     }));
   };
 
-  const handleCheckout = async () => {
+  const issueSignedTicket = async (effectiveMethod: 'CASH' | 'DOKU_QRIS' | 'EDC_MANUAL') => {
     if (!quote || !deviceKey) return;
-    const effectiveMethod = isOffline && paymentMethod === 'DOKU_QRIS' ? 'CASH' : paymentMethod;
     const firstItem = DEMO_ALL_PRODUCTS.find((p) => (cart[p.id] ?? 0) > 0)!;
     const ticketId = crypto.randomUUID();
     const orderNumber = `HTP-261205-${ticketId.slice(0, 4).toUpperCase()}`;
@@ -247,8 +260,84 @@ function PosApp() {
       printCount: 1,
       issuedOffline: isOffline,
     });
+    setPendingQris(null);
     setCart({});
     setCopiedMsg('');
+  };
+
+  const handleCheckout = async () => {
+    if (!quote || !deviceKey) return;
+    const effectiveMethod = isOffline && paymentMethod === 'DOKU_QRIS' ? 'CASH' : paymentMethod;
+
+    // For online DOKU QRIS: call backend DOKU Direct API SNAP Dynamic QRIS MPM first!
+    if (effectiveMethod === 'DOKU_QRIS' && !isOffline) {
+      setQrisLoading(true);
+      try {
+        const invoiceNumber = `POS-QRIS-${Date.now()}`;
+        const res = await fetch(`${API_BASE}/orders/pos-dynamic-qris`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            invoiceNumber,
+            amountMinor: quote.payableTotalMinor,
+            terminalId: 'POS-LOKET-01',
+            expiryMinutes: 15,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            invoiceNumber: string;
+            referenceNo: string;
+            amountMinor: number;
+            qrContent: string;
+            provider: string;
+            dokuMode: string;
+            status: string;
+            notice?: string;
+          };
+          const qrImageDataUrl = await QRCode.toDataURL(data.qrContent, {
+            errorCorrectionLevel: 'M',
+            margin: 1,
+            width: 220,
+          });
+          setPendingQris({
+            ...data,
+            qrImageDataUrl,
+          });
+          setQrisLoading(false);
+          return;
+        }
+      } catch {
+        // If API unreachable, fall through to offline/direct issuance
+      } finally {
+        setQrisLoading(false);
+      }
+    }
+
+    await issueSignedTicket(effectiveMethod);
+  };
+
+  const handleCheckSnapQrisStatus = async () => {
+    if (!pendingQris) return;
+    try {
+      const res = await fetch(`${API_BASE}/orders/pos-qris-status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          invoiceNumber: pendingQris.invoiceNumber,
+          referenceNo: pendingQris.referenceNo,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { status: string };
+        setPendingQris((prev) => (prev ? { ...prev, status: data.status } : prev));
+        if (data.status === 'PAID') {
+          await issueSignedTicket('DOKU_QRIS');
+        }
+      }
+    } catch {
+      // Ignore transient query error
+    }
   };
 
   return (
@@ -492,12 +581,66 @@ function PosApp() {
           <button
             type="button"
             className="neu-btn neu-btn-primary no-print"
-            disabled={!quote || !deviceKey}
+            disabled={!quote || !deviceKey || qrisLoading}
             onClick={handleCheckout}
             style={{ width: '100%' }}
           >
-            Bayar &amp; Cetak Tiket QR Ed25519
+            {qrisLoading
+              ? 'Membuat QRIS Dinamis DOKU SNAP...'
+              : paymentMethod === 'DOKU_QRIS' && !isOffline
+                ? 'Tampilkan QRIS Dinamis (DOKU SNAP)'
+                : 'Bayar & Cetak Tiket QR Ed25519'}
           </button>
+
+          {pendingQris && (
+            <div
+              className="neu-card-sm no-print"
+              style={{
+                padding: '1rem',
+                display: 'grid',
+                gap: '0.65rem',
+                justifyItems: 'center',
+                textAlign: 'center',
+                borderLeft: '4px solid var(--hone-primary)',
+              }}
+            >
+              <div style={{ fontWeight: 800, fontSize: '0.92rem' }}>
+                QRIS Dinamis · {pendingQris.provider} ({pendingQris.dokuMode})
+              </div>
+              <div className="tabular-nums" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--hone-primary)' }}>
+                {formatIdr(pendingQris.amountMinor)}
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--hone-muted)' }}>
+                Ref: <strong>{pendingQris.referenceNo}</strong> · Status: <strong>{pendingQris.status}</strong>
+              </div>
+              <img
+                src={pendingQris.qrImageDataUrl}
+                alt="DOKU SNAP Dynamic QRIS"
+                style={{ width: 184, height: 184, borderRadius: 10, background: '#fff', padding: 6 }}
+              />
+              {pendingQris.notice && (
+                <div style={{ fontSize: '0.74rem', color: '#B45309' }}>{pendingQris.notice}</div>
+              )}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', width: '100%' }}>
+                <button
+                  type="button"
+                  className="neu-btn"
+                  style={{ minHeight: 38, fontSize: '0.76rem' }}
+                  onClick={() => void handleCheckSnapQrisStatus()}
+                >
+                  Cek Status SNAP
+                </button>
+                <button
+                  type="button"
+                  className="neu-btn neu-btn-primary"
+                  style={{ minHeight: 38, fontSize: '0.76rem' }}
+                  onClick={() => void issueSignedTicket('DOKU_QRIS')}
+                >
+                  Lunas &amp; Cetak Tiket
+                </button>
+              </div>
+            </div>
+          )}
 
           {lastReceipt && (
             <div

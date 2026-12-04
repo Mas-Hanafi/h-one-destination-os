@@ -1,5 +1,11 @@
 export type PaymentProviderCode = 'DOKU';
 
+export interface CheckoutLineItemInput {
+  name: string;
+  priceMinor: number;
+  quantity: number;
+}
+
 export interface CreateCheckoutInput {
   invoiceNumber: string;
   amountMinor: number;
@@ -9,6 +15,8 @@ export interface CreateCheckoutInput {
   customerPhone?: string;
   callbackReturnUrl: string;
   expiryMinutes: number;
+  lineItems?: CheckoutLineItemInput[];
+  paymentMethodTypes?: string[];
 }
 
 export interface CheckoutSessionResult {

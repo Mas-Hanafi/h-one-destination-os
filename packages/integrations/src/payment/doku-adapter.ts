@@ -100,17 +100,31 @@ export class DokuPaymentAdapter implements PaymentProviderAdapter {
 
   async createCheckoutSession(input: CreateCheckoutInput): Promise<CheckoutSessionResult> {
     const targetPath = '/checkout/v1/payment';
+    const orderPayload: Record<string, unknown> = {
+      amount: input.amountMinor,
+      invoice_number: input.invoiceNumber,
+      currency: input.currencyCode,
+      callback_url: input.callbackReturnUrl,
+      auto_redirect: true,
+    };
+    if (input.lineItems && input.lineItems.length > 0) {
+      orderPayload.line_items = input.lineItems.map((item) => ({
+        name: item.name,
+        price: item.priceMinor,
+        quantity: item.quantity,
+      }));
+    }
+
+    const paymentPayload: Record<string, unknown> = {
+      payment_due_date: input.expiryMinutes,
+    };
+    if (input.paymentMethodTypes && input.paymentMethodTypes.length > 0) {
+      paymentPayload.payment_method_types = input.paymentMethodTypes;
+    }
+
     const bodyObj = {
-      order: {
-        amount: input.amountMinor,
-        invoice_number: input.invoiceNumber,
-        currency: input.currencyCode,
-        callback_url: input.callbackReturnUrl,
-        auto_redirect: true,
-      },
-      payment: {
-        payment_due_date: input.expiryMinutes,
-      },
+      order: orderPayload,
+      payment: paymentPayload,
       customer: {
         name: input.customerName,
         email: input.customerEmail ?? 'guest@hone-destination.local',

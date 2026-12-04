@@ -43,6 +43,9 @@ export function StorefrontClient() {
     invoiceNumber: string;
     qrPassDataUrl: string;
     apiBacked: boolean;
+    dokuCheckoutUrl?: string;
+    dokuMode?: 'LIVE_SANDBOX' | 'LIVE_PRODUCTION' | 'LOCAL_SIMULATION';
+    dokuNotice?: string;
   } | null>(null);
 
   const visibleProducts = useMemo(() => {
@@ -106,6 +109,9 @@ export function StorefrontClient() {
     let orderNumber = `ORD-${visitDate.replace(/-/g, '')}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
     let invoiceNumber = `INV-${orderNumber}`;
     let apiBacked = false;
+    let dokuCheckoutUrl: string | undefined;
+    let dokuMode: 'LIVE_SANDBOX' | 'LIVE_PRODUCTION' | 'LOCAL_SIMULATION' | undefined;
+    let dokuNotice: string | undefined;
 
     try {
       const res = await fetch(`${API_BASE}/orders`, {
@@ -118,13 +124,24 @@ export function StorefrontClient() {
           items: selectedItems,
           paymentMethod,
           promoCode: promoCode.trim() || undefined,
+          customerName: guestName.trim() || undefined,
+          customerPhone: guestWa.trim() || undefined,
           idempotencyKey: `sf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         }),
       });
       if (res.ok) {
-        const data = (await res.json()) as { orderNumber?: string; invoiceNumber?: string };
+        const data = (await res.json()) as {
+          orderNumber?: string;
+          invoiceNumber?: string;
+          dokuCheckoutUrl?: string;
+          dokuMode?: 'LIVE_SANDBOX' | 'LIVE_PRODUCTION' | 'LOCAL_SIMULATION';
+          dokuNotice?: string;
+        };
         if (data.orderNumber) orderNumber = data.orderNumber;
         if (data.invoiceNumber) invoiceNumber = data.invoiceNumber;
+        dokuCheckoutUrl = data.dokuCheckoutUrl;
+        dokuMode = data.dokuMode;
+        dokuNotice = data.dokuNotice;
         apiBacked = true;
       }
     } catch {
@@ -132,10 +149,18 @@ export function StorefrontClient() {
     }
 
     const qrPassDataUrl = await QRCode.toDataURL(
-      `https://${DEMO_THEME_PARK_IDS.hostname}/order/${invoiceNumber}`,
+      dokuCheckoutUrl ?? `https://${DEMO_THEME_PARK_IDS.hostname}/order/${invoiceNumber}`,
       { errorCorrectionLevel: 'M', margin: 1, width: 220 },
     );
-    setCheckoutResult({ orderNumber, invoiceNumber, qrPassDataUrl, apiBacked });
+    setCheckoutResult({
+      orderNumber,
+      invoiceNumber,
+      qrPassDataUrl,
+      apiBacked,
+      dokuCheckoutUrl,
+      dokuMode,
+      dokuNotice,
+    });
   };
 
   return (
@@ -428,12 +453,34 @@ export function StorefrontClient() {
             >
               <div>
                 <strong>Order #{checkoutResult.orderNumber} Dibuat</strong> (
-                {checkoutResult.apiBacked ? 'Tersimpan di API' : 'Mode Preview'})
+                {checkoutResult.dokuMode === 'LIVE_SANDBOX'
+                  ? 'DOKU Sandbox Live'
+                  : checkoutResult.dokuMode === 'LIVE_PRODUCTION'
+                    ? 'DOKU Production Live'
+                    : checkoutResult.apiBacked
+                      ? 'Tersimpan di API · Simulasi'
+                      : 'Mode Preview'})
                 <div style={{ color: 'var(--hone-muted)', marginTop: 4 }}>
                   Invoice DOKU: <strong>{checkoutResult.invoiceNumber}</strong> · Hold kuota{' '}
                   {paymentMethod === 'QRIS' ? '15 menit' : '2 jam'}
                 </div>
+                {checkoutResult.dokuNotice && (
+                  <div style={{ color: '#B45309', fontSize: '0.76rem', marginTop: 6 }}>
+                    {checkoutResult.dokuNotice}
+                  </div>
+                )}
               </div>
+              {checkoutResult.dokuCheckoutUrl && (
+                <a
+                  href={checkoutResult.dokuCheckoutUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="neu-btn neu-btn-primary"
+                  style={{ textDecoration: 'none', width: '100%' }}
+                >
+                  Bayar Sekarang di Halaman DOKU Checkout →
+                </a>
+              )}
               <img
                 src={checkoutResult.qrPassDataUrl}
                 alt="QR Order Pass"

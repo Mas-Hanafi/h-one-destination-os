@@ -8,7 +8,7 @@ import {
   type OrderQuoteResult,
   type SptpdLedgerRow,
 } from '@hone/domain';
-import { DokuPaymentAdapter } from '@hone/integrations';
+import { DokuPaymentAdapter, DokuSnapAdapter } from '@hone/integrations';
 import { generateEd25519KeyPair, signQrTicketEd25519 } from '../../common/crypto.ts';
 import { DatabaseService } from '../../common/database.service.ts';
 import { AdmissionService } from '../admission/admission.service.ts';
@@ -68,6 +68,22 @@ export interface OrderRecord {
   }>;
   tickets: IssuedTicketRecord[];
   ledgerEntries: LedgerEntryRecord[];
+  dokuCheckoutUrl?: string;
+  dokuExpiresAtIso?: string;
+  dokuMode?: 'LIVE_SANDBOX' | 'LIVE_PRODUCTION' | 'LOCAL_SIMULATION';
+  dokuNotice?: string;
+}
+
+export interface PosQrisSessionRecord {
+  invoiceNumber: string;
+  referenceNo: string;
+  amountMinor: number;
+  qrContent: string;
+  expiresAtIso: string;
+  status: 'PENDING' | 'PAID' | 'FAILED' | 'EXPIRED';
+  provider: 'DOKU_SNAP' | 'DOKU_CHECKOUT_QRIS' | 'LOCAL_SIMULATION';
+  dokuMode: 'LIVE_SANDBOX' | 'LIVE_PRODUCTION' | 'LOCAL_SIMULATION';
+  notice?: string;
 }
 
 @Injectable()
@@ -76,6 +92,7 @@ export class OrdersService {
   private readonly idempotencyIndex = new Map<string, string>(); // `${orgId}:${idemKey}` -> orderId
   private readonly syncedOfflineOrders = new Set<string>();
   private readonly invoiceRouting = new Map<string, { organizationId: string; orderId: string }>();
+  private readonly posQrisSessions = new Map<string, PosQrisSessionRecord>();
   private readonly serverSigningKey = generateEd25519KeyPair();
 
   constructor(
@@ -327,6 +344,113 @@ export class OrdersService {
 
     this.finalizePaidOrder(order);
     return { status: order.status, orderId: order.id, idempotentReplay: false };
+  }
+
+  savePosQrisSession(session: PosQrisSessionRecord): PosQrisSessionRecord {
+    this.posQrisSessions.set(session.invoiceNumber, session);
+    return session;
+  }
+
+  getPosQrisSession(invoiceNumber: string): PosQrisSessionRecord | undefined {
+    return this.posQrisSessions.get(invoiceNumber);
+  }
+
+  /**
+   * Verified idempotent DOKU Direct API SNAP QRIS notification webhook processor.
+   */
+  async processDokuSnapWebhook(params: {
+    headers: Record<string, string | undefined>;
+    rawBody: string;
+    endpointPath: string;
+    snapAdapter: DokuSnapAdapter;
+    nowMs?: number;
+  }): Promise<{
+    responseCode: string;
+    responseMessage: string;
+    status: string;
+    referenceNo?: string;
+    idempotentReplay: boolean;
+  }> {
+    const valid = params.snapAdapter.verifySnapSymmetricWebhook({
+      headers: params.headers,
+      rawBody: params.rawBody,
+      endpointPath: params.endpointPath,
+      httpMethod: 'POST',
+    });
+    if (!valid) {
+      throw new UnauthorizedException('Invalid DOKU SNAP webhook X-SIGNATURE');
+    }
+
+    const payload = JSON.parse(params.rawBody) as {
+      originalPartnerReferenceNo?: string;
+      originalReferenceNo?: string;
+      latestTransactionStatus?: string;
+    };
+
+    const ref = payload.originalPartnerReferenceNo;
+    if (!ref) {
+      throw new BadRequestException('Missing originalPartnerReferenceNo in SNAP webhook');
+    }
+
+    const isSuccess = payload.latestTransactionStatus === '00';
+
+    // 1. Check POS standalone QRIS session first
+    const posSession = this.posQrisSessions.get(ref);
+    if (posSession) {
+      if (posSession.status === 'PAID') {
+        return {
+          responseCode: '2005200',
+          responseMessage: 'Successful',
+          status: 'PAID',
+          referenceNo: posSession.referenceNo,
+          idempotentReplay: true,
+        };
+      }
+      if (isSuccess) {
+        posSession.status = 'PAID';
+      }
+      return {
+        responseCode: '2005200',
+        responseMessage: 'Successful',
+        status: posSession.status,
+        referenceNo: posSession.referenceNo,
+        idempotentReplay: false,
+      };
+    }
+
+    // 2. Otherwise match against online order invoice routing
+    const route = this.invoiceRouting.get(`DOKU:${ref}`);
+    if (!route) {
+      throw new BadRequestException(`Unknown DOKU SNAP partnerReferenceNo: ${ref}`);
+    }
+
+    const order = this.orders.get(route.orderId)!;
+    if (order.status === 'PAID' || order.status === 'OVERBOOKED_REVIEW') {
+      return {
+        responseCode: '2005200',
+        responseMessage: 'Successful',
+        status: order.status,
+        referenceNo: payload.originalReferenceNo,
+        idempotentReplay: true,
+      };
+    }
+
+    if (isSuccess) {
+      const confirm = await this.capacityService.confirmHoldOrReacquire(order.holdId, params.nowMs);
+      if (!confirm.confirmed) {
+        order.status = 'OVERBOOKED_REVIEW';
+      } else {
+        this.finalizePaidOrder(order);
+      }
+    }
+
+    return {
+      responseCode: '2005200',
+      responseMessage: 'Successful',
+      status: order.status,
+      referenceNo: payload.originalReferenceNo,
+      idempotentReplay: false,
+    };
   }
 
   async resolveOverbookedOrder(params: {

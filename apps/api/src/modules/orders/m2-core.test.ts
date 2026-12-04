@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DokuPaymentAdapter,
+  DokuSnapAdapter,
   buildDokuComponentSignature,
   computeDokuDigest,
   signDokuRequest,
+  signSnapSymmetricTransaction,
 } from '@hone/integrations';
 import { verifyQrTicketEd25519 } from '../../common/crypto.ts';
 import { AuditService } from '../audit/audit.service.ts';
@@ -251,4 +253,76 @@ test('AC-03: Late DOKU webhook after hold expiry with 0 quota transitions to OVE
   });
   assert.equal(resolved.status, 'PAID');
   assert.equal(resolved.tickets.length, 1);
+});
+
+test('DOKU SNAP webhook verifies BI-SNAP HMAC-SHA512 signature and idempotently settles POS QRIS', async () => {
+  const catalog = new CatalogService();
+  const capacity = new CapacityService();
+  const audit = new AuditService();
+  const orders = new OrdersService(catalog, capacity, audit);
+
+  orders.savePosQrisSession({
+    invoiceNumber: 'POS-QRIS-20261204-01',
+    referenceNo: 'DOKU-SNAP-REF-01',
+    amountMinor: 75_000,
+    qrContent: '00020101021226610014ID.CO.DOKU.WWW',
+    expiresAtIso: '2026-12-04T10:15:00+07:00',
+    status: 'PENDING',
+    provider: 'DOKU_SNAP',
+    dokuMode: 'LIVE_SANDBOX',
+  });
+
+  const clientSecret = 'SK-SANDBOX-SNAP-TEST';
+  const accessToken = 'snap-b2b-token-123';
+  const endpointPath = '/api/v1/webhooks/payments/doku-snap';
+  const timestamp = '2026-12-04T10:02:00+07:00';
+  const rawBody = JSON.stringify({
+    originalPartnerReferenceNo: 'POS-QRIS-20261204-01',
+    originalReferenceNo: 'DOKU-SNAP-REF-01',
+    latestTransactionStatus: '00',
+    amount: { value: '75000.00', currency: 'IDR' },
+  });
+
+  const signature = signSnapSymmetricTransaction({
+    httpMethod: 'POST',
+    endpointUrl: endpointPath,
+    accessToken,
+    rawMinifiedBody: rawBody,
+    timestamp,
+    clientSecret,
+  });
+
+  const snapAdapter = new DokuSnapAdapter({
+    clientId: 'BRN-0207-1790563060322',
+    clientSecret,
+    privateKeyPem: '',
+    baseUrl: 'https://api-sandbox.doku.com',
+  });
+
+  const first = await orders.processDokuSnapWebhook({
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'X-TIMESTAMP': timestamp,
+      'X-SIGNATURE': signature,
+    },
+    rawBody,
+    endpointPath,
+    snapAdapter,
+  });
+  assert.equal(first.responseCode, '2005200');
+  assert.equal(first.status, 'PAID');
+  assert.equal(first.idempotentReplay, false);
+
+  const replay = await orders.processDokuSnapWebhook({
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'X-TIMESTAMP': timestamp,
+      'X-SIGNATURE': signature,
+    },
+    rawBody,
+    endpointPath,
+    snapAdapter,
+  });
+  assert.equal(replay.status, 'PAID');
+  assert.equal(replay.idempotentReplay, true);
 });
