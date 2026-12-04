@@ -47,7 +47,7 @@ const sampleInvoice = {
   taxTotalMinor: 30_273,
   adminFeeMinor: 0,
   payableTotalMinor: 333_000,
-  magicOrderUrl: 'http://localhost:3001/order/INV-HONE-DEMO',
+  magicOrderUrl: `${(process.env.STOREFRONT_PUBLIC_URL ?? 'http://localhost:3011').replace(/\/+$/, '')}/order/INV-HONE-DEMO`,
 };
 
 const pdfBytes = await generateHoneInvoicePdf(sampleInvoice);

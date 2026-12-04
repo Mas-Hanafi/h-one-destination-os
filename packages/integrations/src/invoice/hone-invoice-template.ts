@@ -65,6 +65,20 @@ function resolveDefaultLetterheadPath(): string | null {
   return null;
 }
 
+export function loadHoneLogoPngBase64(): string | null {
+  const candidates = [
+    resolve(import.meta.dirname, '../../assets/hone-logo.png'),
+    resolve(process.cwd(), 'packages/integrations/assets/hone-logo.png'),
+    resolve(process.cwd(), '../../packages/integrations/assets/hone-logo.png'),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      return readFileSync(candidate).toString('base64');
+    }
+  }
+  return null;
+}
+
 function statusMeta(status: HoneInvoiceData['status']): {
   label: string;
   bgHex: string;
@@ -444,9 +458,21 @@ export async function generateHoneInvoicePdf(
 
 /**
  * Renders the matching H ONE SaaS Hospitality branded HTML invoice email for Resend / SMTP.
+ * Uses email-safe table layout (Gmail/Outlook compatible) and embeds the official H ONE logo image.
  */
-export function renderHoneInvoiceEmailHtml(data: HoneInvoiceData): string {
+export function renderHoneInvoiceEmailHtml(
+  data: HoneInvoiceData,
+  options: { logoSrc?: string } = {},
+): string {
   const st = statusMeta(data.status);
+  const inlineLogoFallback = !options.logoSrc ? loadHoneLogoPngBase64() : null;
+  const logoSrc =
+    options.logoSrc ??
+    (inlineLogoFallback ? `data:image/png;base64,${inlineLogoFallback}` : undefined);
+
+  const logoHtml = logoSrc
+    ? `<img src="${escapeHtml(logoSrc)}" alt="H ONE" width="136" style="display:block;margin:0 auto;height:auto;border:0;" />`
+    : `<div style="font-size:32px;font-weight:900;letter-spacing:2px;color:#000000;line-height:1;">H ONE</div>`;
   const rowsHtml = data.lines
     .map(
       (line) => `
@@ -490,10 +516,8 @@ export function renderHoneInvoiceEmailHtml(data: HoneInvoiceData): string {
       <!-- Letterhead Header: H ONE SaaS Hospitality -->
       <tr>
         <td style="padding:32px 32px 18px;text-align:center;border-bottom:1px solid #E2E8F0;">
-          <div style="font-size:32px;font-weight:900;letter-spacing:2px;color:#000000;line-height:1;">
-            H ONE
-          </div>
-          <div style="font-size:13px;font-weight:600;letter-spacing:0.6px;color:#334155;margin-top:6px;">
+          ${logoHtml}
+          <div style="font-size:13px;font-weight:600;letter-spacing:0.6px;color:#334155;margin-top:8px;">
             SaaS Hospitality
           </div>
         </td>
@@ -592,11 +616,17 @@ export function renderHoneInvoiceEmailHtml(data: HoneInvoiceData): string {
                     <td style="text-align:right;color:#64748B;font-size:12px;">${escapeHtml(formatIdrPlain(data.taxTotalMinor))}</td>
                   </tr>
                   <tr>
-                    <td colspan="2" style="padding-top:8px;">
-                      <div style="background:#0D6E6E;color:#FFFFFF;padding:10px 14px;border-radius:8px;display:flex;justify-content:space-between;font-weight:800;font-size:14px;">
-                        <span>TOTAL BAYAR</span>
-                        <span style="float:right;">${escapeHtml(formatIdrPlain(data.payableTotalMinor))}</span>
-                      </div>
+                    <td colspan="2" style="padding-top:10px;">
+                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0D6E6E;border-radius:8px;">
+                        <tr>
+                          <td align="left" style="padding:10px 14px;color:#FFFFFF;font-weight:800;font-size:14px;">
+                            TOTAL BAYAR
+                          </td>
+                          <td align="right" style="padding:10px 14px;color:#FFFFFF;font-weight:800;font-size:14px;white-space:nowrap;">
+                            ${escapeHtml(formatIdrPlain(data.payableTotalMinor))}
+                          </td>
+                        </tr>
+                      </table>
                     </td>
                   </tr>
                 </table>

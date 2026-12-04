@@ -239,7 +239,7 @@ export class OrdersService {
     return this.orders.get(route.orderId);
   }
 
-  buildInvoiceData(order: OrderRecord, storefrontPublicUrl = 'http://localhost:3001'): HoneInvoiceData {
+  buildInvoiceData(order: OrderRecord, storefrontPublicUrl = 'http://localhost:3011'): HoneInvoiceData {
     const baseStorefront = storefrontPublicUrl.replace(/\/+$/, '');
     const magicOrderUrl = `${baseStorefront}/order/${order.invoiceNumber}`;
     return {
@@ -279,7 +279,7 @@ export class OrdersService {
 
   async sendOrderInvoiceEmailIfConfigured(
     order: OrderRecord,
-    storefrontPublicUrl = process.env.STOREFRONT_PUBLIC_URL ?? 'http://localhost:3001',
+    storefrontPublicUrl = process.env.STOREFRONT_PUBLIC_URL ?? 'http://localhost:3011',
   ): Promise<EmailDeliveryStatus> {
     if (!order.customerEmail) {
       const skipped: EmailDeliveryStatus = {

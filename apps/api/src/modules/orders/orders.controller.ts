@@ -90,7 +90,7 @@ export class OrdersController {
       privateKeyPem,
       merchantId: process.env.DOKU_SNAP_MERCHANT_ID || clientId,
       channelId: process.env.DOKU_SNAP_CHANNEL_ID || 'H2H',
-      storefrontPublicUrl: (process.env.STOREFRONT_PUBLIC_URL ?? 'http://localhost:3001').replace(/\/+$/, ''),
+      storefrontPublicUrl: (process.env.STOREFRONT_PUBLIC_URL ?? 'http://localhost:3011').replace(/\/+$/, ''),
       checkoutWebhookPath: process.env.DOKU_WEBHOOK_PATH ?? '/api/v1/webhooks/payments/doku',
       snapWebhookPath: process.env.DOKU_SNAP_WEBHOOK_PATH ?? '/api/v1/webhooks/payments/doku-snap',
       checkoutReady,

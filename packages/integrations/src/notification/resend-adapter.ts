@@ -1,5 +1,6 @@
 import {
   generateHoneInvoicePdf,
+  loadHoneLogoPngBase64,
   renderHoneInvoiceEmailHtml,
   renderHoneInvoiceText,
   type HoneInvoiceData,
@@ -48,7 +49,7 @@ export class ResendEmailAdapter implements NotificationAdapter {
     subject: string;
     html: string;
     text: string;
-    attachments?: Array<{ filename: string; content: string }>;
+    attachments?: Array<{ filename: string; content: string; content_id?: string }>;
   }): Promise<{ id: string }> {
     const normalizedTo = payload.to.trim().toLowerCase();
     const body: Record<string, unknown> = {
@@ -92,7 +93,17 @@ export class ResendEmailAdapter implements NotificationAdapter {
     }
 
     const attachPdf = options.attachPdf ?? true;
-    const attachments: Array<{ filename: string; content: string }> = [];
+    const attachments: Array<{ filename: string; content: string; content_id?: string }> = [];
+
+    const logoBase64 = loadHoneLogoPngBase64();
+    if (logoBase64) {
+      attachments.push({
+        filename: 'hone-logo.png',
+        content: logoBase64,
+        content_id: 'hone-logo',
+      });
+    }
+
     if (attachPdf) {
       const pdfBytes = await generateHoneInvoicePdf(invoice);
       attachments.push({
@@ -106,7 +117,9 @@ export class ResendEmailAdapter implements NotificationAdapter {
     const result = await this.postEmail({
       to: invoice.customerEmail,
       subject,
-      html: renderHoneInvoiceEmailHtml(invoice),
+      html: renderHoneInvoiceEmailHtml(invoice, {
+        logoSrc: logoBase64 ? 'cid:hone-logo' : undefined,
+      }),
       text: renderHoneInvoiceText(invoice),
       attachments,
     });
@@ -115,7 +128,7 @@ export class ResendEmailAdapter implements NotificationAdapter {
       id: result.id,
       to: invoice.customerEmail,
       subject,
-      attachedPdf: attachments.length > 0,
+      attachedPdf: attachPdf,
     };
   }
 

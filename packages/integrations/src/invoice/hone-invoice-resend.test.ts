@@ -86,10 +86,18 @@ test('ResendEmailAdapter sends H ONE branded HTML invoice with Base64 PDF attach
     assert.equal(receivedAuth, 'Bearer re_test_1234567890');
     assert.ok(receivedBody);
     assert.deepEqual(receivedBody['to'], ['budi@example.com']);
-    const attachments = receivedBody['attachments'] as Array<{ filename: string; content: string }>;
-    assert.equal(attachments.length, 1);
-    assert.equal(attachments[0]!.filename, 'Invoice-INV-ORD-20261205-AB12CD.pdf');
-    const decodedHeader = Buffer.from(attachments[0]!.content, 'base64').subarray(0, 5).toString('ascii');
+    const attachments = receivedBody['attachments'] as Array<{
+      filename: string;
+      content: string;
+      content_id?: string;
+    }>;
+    assert.equal(attachments.length, 2);
+    const logoAtt = attachments.find((a) => a.content_id === 'hone-logo');
+    const pdfAtt = attachments.find((a) => a.filename === 'Invoice-INV-ORD-20261205-AB12CD.pdf');
+    assert.ok(logoAtt, 'Inline H ONE logo PNG attachment should be present');
+    assert.ok(pdfAtt, 'PDF invoice attachment should be present');
+    assert.match(String(receivedBody['html']), /cid:hone-logo/);
+    const decodedHeader = Buffer.from(pdfAtt.content, 'base64').subarray(0, 5).toString('ascii');
     assert.equal(decodedHeader, '%PDF-');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
