@@ -192,34 +192,51 @@ export class OrdersController {
 
     if (!order.dokuCheckoutUrl) {
       const expiryMinutes = body.paymentMethod === 'VIRTUAL_ACCOUNT' ? 120 : 15;
-      const paymentMethodTypes =
-        body.paymentMethod === 'QRIS'
-          ? ['QRIS']
-          : [
-              'VIRTUAL_ACCOUNT_BCA',
-              'VIRTUAL_ACCOUNT_BANK_MANDIRI',
-              'VIRTUAL_ACCOUNT_BRI',
-              'VIRTUAL_ACCOUNT_BNI',
-              'VIRTUAL_ACCOUNT_BANK_PERMATA',
-            ];
+      const baseCheckoutInput = {
+        invoiceNumber: order.invoiceNumber,
+        amountMinor: order.quote.payableTotalMinor,
+        currencyCode: 'IDR' as const,
+        customerName: body.customerName?.trim() || 'Pengunjung H One Theme Park',
+        customerEmail: body.customerEmail?.trim() || 'guest@h-one-themepark.example',
+        customerPhone: body.customerPhone?.trim() || '6281234567890',
+        callbackReturnUrl: `${cfg.storefrontPublicUrl}/order/${order.invoiceNumber}`,
+        expiryMinutes,
+        lineItems: order.quote.lines.map((line) => ({
+          name: line.productName,
+          priceMinor: Math.max(1, Math.round(line.grossAfterDiscountMinor / line.quantity)),
+          quantity: line.quantity,
+        })),
+      };
+
+      const requestedTypes =
+        cfg.env === 'production'
+          ? body.paymentMethod === 'QRIS'
+            ? ['QRIS']
+            : [
+                'VIRTUAL_ACCOUNT_BCA',
+                'VIRTUAL_ACCOUNT_BANK_MANDIRI',
+                'VIRTUAL_ACCOUNT_BRI',
+                'VIRTUAL_ACCOUNT_BNI',
+                'VIRTUAL_ACCOUNT_BANK_PERMATA',
+              ]
+          : undefined;
 
       try {
-        const session = await this.createCheckoutAdapter().createCheckoutSession({
-          invoiceNumber: order.invoiceNumber,
-          amountMinor: order.quote.payableTotalMinor,
-          currencyCode: 'IDR',
-          customerName: body.customerName?.trim() || 'Pengunjung H One Theme Park',
-          customerEmail: body.customerEmail?.trim() || 'guest@h-one-themepark.example',
-          customerPhone: body.customerPhone?.trim() || '6281234567890',
-          callbackReturnUrl: `${cfg.storefrontPublicUrl}/order/${order.invoiceNumber}`,
-          expiryMinutes,
-          lineItems: order.quote.lines.map((line) => ({
-            name: line.productName,
-            priceMinor: Math.max(1, Math.round(line.grossAfterDiscountMinor / line.quantity)),
-            quantity: line.quantity,
-          })),
-          paymentMethodTypes,
-        });
+        const adapter = this.createCheckoutAdapter();
+        let session;
+        try {
+          session = await adapter.createCheckoutSession({
+            ...baseCheckoutInput,
+            paymentMethodTypes: requestedTypes,
+          });
+        } catch (channelErr) {
+          const msg = channelErr instanceof Error ? channelErr.message : '';
+          if (requestedTypes && msg.includes('PAYMENT CHANNEL IS INACTIVE')) {
+            session = await adapter.createCheckoutSession(baseCheckoutInput);
+          } else {
+            throw channelErr;
+          }
+        }
         order.dokuCheckoutUrl = session.checkoutUrl;
         order.dokuExpiresAtIso = session.expiresAtIso;
         order.dokuMode = cfg.env === 'production' ? 'LIVE_PRODUCTION' : 'LIVE_SANDBOX';
@@ -352,10 +369,11 @@ export class OrdersController {
       }
     }
 
-    // 2. Secondary path: Live DOKU Checkout QRIS (works immediately with Sandbox Client-Id + Secret Key)
+    // 2. Secondary path: Live DOKU Checkout QRIS / All-Active-Channels Checkout URL
     if (cfg.checkoutReady) {
+      const adapter = this.createCheckoutAdapter();
       try {
-        const res = await this.createCheckoutAdapter().createDynamicQris({
+        const res = await adapter.createDynamicQris({
           invoiceNumber,
           amountMinor: body.amountMinor,
           expiryMinutes,
@@ -374,7 +392,30 @@ export class OrdersController {
             : undefined,
         });
       } catch {
-        // Fall through to local simulation below
+        try {
+          const checkout = await adapter.createCheckoutSession({
+            invoiceNumber,
+            amountMinor: body.amountMinor,
+            currencyCode: 'IDR',
+            customerName: 'POS Walk-In Guest',
+            callbackReturnUrl: `${cfg.storefrontPublicUrl}/order/${invoiceNumber}`,
+            expiryMinutes,
+          });
+          return this.ordersService.savePosQrisSession({
+            invoiceNumber,
+            referenceNo: checkout.providerInvoiceId,
+            amountMinor: body.amountMinor,
+            qrContent: checkout.checkoutUrl,
+            expiresAtIso: checkout.expiresAtIso,
+            status: 'PENDING',
+            provider: 'DOKU_CHECKOUT_QRIS',
+            dokuMode: liveMode,
+            notice:
+              'QR mengarah ke DOKU Checkout Sandbox Live (channel QRIS khusus belum aktif di Dashboard DOKU)',
+          });
+        } catch {
+          // Fall through to local simulation below
+        }
       }
     }
 
