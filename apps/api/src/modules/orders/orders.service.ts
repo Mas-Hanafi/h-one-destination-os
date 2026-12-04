@@ -305,10 +305,13 @@ export class OrdersService {
 
     const from =
       process.env.RESEND_FROM_EMAIL?.trim() || 'H ONE SaaS Hospitality <onboarding@resend.dev>';
+    const fallbackFrom =
+      process.env.RESEND_SANDBOX_FALLBACK_FROM?.trim() ||
+      'H ONE SaaS Hospitality <onboarding@resend.dev>';
+    const invoiceData = this.buildInvoiceData(order, storefrontPublicUrl);
 
     try {
       const resend = new ResendEmailAdapter({ apiKey, from });
-      const invoiceData = this.buildInvoiceData(order, storefrontPublicUrl);
       const sent = await resend.sendInvoiceEmail(invoiceData, { attachPdf: true });
       const status: EmailDeliveryStatus = {
         provider: 'RESEND',
@@ -319,11 +322,47 @@ export class OrdersService {
       order.emailDelivery = status;
       return status;
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (
+        errMsg.includes('not verified') &&
+        from !== fallbackFrom &&
+        (process.env.DOKU_ENV ?? 'sandbox') !== 'production'
+      ) {
+        try {
+          const emailMatch = from.match(/<([^>]+)>/);
+          const replyTo = emailMatch?.[1] ?? (from.includes('@') ? from : undefined);
+          const fallbackResend = new ResendEmailAdapter({
+            apiKey,
+            from: fallbackFrom,
+            replyTo,
+          });
+          const sent = await fallbackResend.sendInvoiceEmail(invoiceData, { attachPdf: true });
+          const status: EmailDeliveryStatus = {
+            provider: 'RESEND',
+            status: 'SENT',
+            to: order.customerEmail,
+            messageId: sent?.id,
+            reason: `Domain belum diverifikasi di Resend — terkirim via ${fallbackFrom} (Reply-To: ${replyTo ?? '-'})`,
+          };
+          order.emailDelivery = status;
+          return status;
+        } catch (fallbackErr) {
+          const failed: EmailDeliveryStatus = {
+            provider: 'RESEND',
+            status: 'FAILED',
+            to: order.customerEmail,
+            reason: fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr),
+          };
+          order.emailDelivery = failed;
+          return failed;
+        }
+      }
+
       const failed: EmailDeliveryStatus = {
         provider: 'RESEND',
         status: 'FAILED',
         to: order.customerEmail,
-        reason: err instanceof Error ? err.message : String(err),
+        reason: errMsg,
       };
       order.emailDelivery = failed;
       return failed;

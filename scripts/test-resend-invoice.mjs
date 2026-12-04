@@ -68,5 +68,23 @@ if (!recipient) {
 }
 
 const resend = new ResendEmailAdapter({ apiKey, from });
-const result = await resend.sendInvoiceEmail(sampleInvoice, { attachPdf: true });
-console.log('[Resend] OK! Email Invoice + PDF H ONE terkirim:', result);
+try {
+  const result = await resend.sendInvoiceEmail(sampleInvoice, { attachPdf: true });
+  console.log('[Resend] OK! Email Invoice + PDF H ONE terkirim:', result);
+} catch (err) {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes('not verified') && !from.includes('onboarding@resend.dev')) {
+    console.warn(`[Resend] Domain belum terverifikasi (${from}) — mencoba fallback sandbox onboarding@resend.dev...`);
+    const emailMatch = from.match(/<([^>]+)>/);
+    const replyTo = emailMatch?.[1];
+    const fallback = new ResendEmailAdapter({
+      apiKey,
+      from: 'H ONE SaaS Hospitality <onboarding@resend.dev>',
+      replyTo,
+    });
+    const result = await fallback.sendInvoiceEmail(sampleInvoice, { attachPdf: true });
+    console.log('[Resend] OK via Sandbox Fallback! Email Invoice + PDF H ONE terkirim:', result);
+  } else {
+    throw err;
+  }
+}
