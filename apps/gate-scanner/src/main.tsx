@@ -243,18 +243,42 @@ function GateScannerApp() {
       const otherCount = payload.e.filter(([c]) => c !== activePos).length;
 
       // Record to IndexedDB outbox + best-effort API sync
+      const idemKey = `gate:${payload.tid}:${activePos}:${Date.now()}`;
       try {
         await scannerDb.admissionOutbox.put({
-          idempotencyKey: `gate:${payload.tid}:${activePos}:${Date.now()}`,
+          idempotencyKey: idemKey,
           ticketId: payload.tid,
+          qrToken: rawToken,
+          currentDateYmd: payload.d,
           attractionCode: activePos,
           paxCount: 1,
           result: 'ACCEPTED',
           scannedAtIso: new Date().toISOString(),
           syncStatus: 'PENDING',
         });
+        // Auto-flush immediately if API is reachable
+        const syncRes = await fetch(`${API_BASE}/admission/sync-offline-batch`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            organizationId: DEMO_THEME_PARK_IDS.organizationId,
+            destinationId: DEMO_THEME_PARK_IDS.destinationId,
+            events: [
+              {
+                idempotencyKey: idemKey,
+                qrToken: rawToken,
+                attractionCode: activePos,
+                currentDateYmd: payload.d,
+                paxCount: 1,
+              },
+            ],
+          }),
+        }).catch(() => null);
+        if (syncRes?.ok) {
+          await scannerDb.admissionOutbox.update(idemKey, { syncStatus: 'SYNCED' });
+        }
       } catch {
-        // ignore
+        // Offline queue stays safe in IndexedDB
       }
 
       setOverlay({

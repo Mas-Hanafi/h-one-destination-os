@@ -44,6 +44,7 @@ function PosApp() {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'DOKU_QRIS' | 'EDC_MANUAL'>('CASH');
   const [outboxCount, setOutboxCount] = useState(0);
+  const [syncNote, setSyncNote] = useState('');
   const [deviceKey, setDeviceKey] = useState<LocalDeviceKeyRecord | null>(null);
   const [keySyncStatus, setKeySyncStatus] = useState<'INIT' | 'SYNCED' | 'LOCAL_ONLY'>('INIT');
   const [lastReceipt, setLastReceipt] = useState<IssuedReceipt | null>(null);
@@ -103,10 +104,63 @@ function PosApp() {
     initKey().catch(() => {
       if (active) setKeySyncStatus('LOCAL_ONLY');
     });
+
+    const handleOnline = () => {
+      setIsOffline(false);
+      void flushPendingOutbox();
+    };
+    window.addEventListener('online', handleOnline);
     return () => {
       active = false;
+      window.removeEventListener('online', handleOnline);
     };
   }, []);
+
+  const flushPendingOutbox = async () => {
+    try {
+      const pending = await posDb.orderOutbox.where('syncStatus').equals('PENDING').toArray();
+      if (pending.length === 0) {
+        setOutboxCount(0);
+        return;
+      }
+      const res = await fetch(`${API_BASE}/orders/sync-offline-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          organizationId: DEMO_THEME_PARK_IDS.organizationId,
+          destinationId: DEMO_THEME_PARK_IDS.destinationId,
+          orders: pending.map((p) => {
+            const q = JSON.parse(p.payloadJson) as {
+              visitDate?: string;
+              payableTotalMinor?: number;
+              netDppTotalMinor?: number;
+              taxTotalMinor?: number;
+            };
+            return {
+              idempotencyKey: p.idempotencyKey,
+              orderNumber: p.orderNumber,
+              visitDate: q.visitDate ?? '2026-12-05',
+              grossTotalMinor: q.payableTotalMinor ?? 0,
+              netDppTotalMinor: q.netDppTotalMinor ?? 0,
+              taxTotalMinor: q.taxTotalMinor ?? 0,
+              createdAtIso: p.createdAtIso,
+            };
+          }),
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { syncedKeys: string[] };
+        for (const key of data.syncedKeys) {
+          await posDb.orderOutbox.update(key, { syncStatus: 'SYNCED' });
+        }
+        const remaining = await posDb.orderOutbox.where('syncStatus').equals('PENDING').count();
+        setOutboxCount(remaining);
+        setSyncNote(`Auto-sync sukses (${data.syncedKeys.length} order tersinkron ke API)`);
+      }
+    } catch {
+      setSyncNote('API belum terjangkau — outbox tetap aman di IndexedDB.');
+    }
+  };
 
   const visibleItems = useMemo(() => {
     if (activeTab === 'BUNDLES') return [DEMO_ALL_IN_PRODUCT, ...DEMO_TERUSAN_PRODUCTS];
@@ -228,6 +282,7 @@ function PosApp() {
               const next = !isOffline;
               setIsOffline(next);
               if (next && paymentMethod === 'DOKU_QRIS') setPaymentMethod('CASH');
+              if (!next) void flushPendingOutbox();
             }}
             style={{
               cursor: 'pointer',
@@ -238,6 +293,17 @@ function PosApp() {
               ? `⚠ OFFLINE · Ed25519 Aktif · Outbox ${outboxCount}`
               : `● ONLINE · Outbox ${outboxCount}`}
           </button>
+          {outboxCount > 0 && !isOffline && (
+            <button
+              type="button"
+              className="neu-pill"
+              style={{ cursor: 'pointer', color: 'var(--hone-primary)' }}
+              onClick={() => void flushPendingOutbox()}
+            >
+              ↻ Sync Outbox ({outboxCount})
+            </button>
+          )}
+          {syncNote && <span style={{ fontSize: '0.75rem', color: 'var(--hone-primary)', fontWeight: 700 }}>{syncNote}</span>}
           <button
             className="neu-btn"
             type="button"

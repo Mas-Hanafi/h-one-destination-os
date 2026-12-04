@@ -7,6 +7,7 @@ import { AuditService } from './modules/audit/audit.service.ts';
 import { AuthController } from './modules/auth/auth.controller.ts';
 import { AuthService } from './modules/auth/auth.service.ts';
 import { ScopedRbacGuard } from './modules/auth/rbac.guard.ts';
+import { CapacityController } from './modules/capacity/capacity.controller.ts';
 import { CapacityService } from './modules/capacity/capacity.service.ts';
 import { CatalogController } from './modules/catalog/catalog.controller.ts';
 import { CatalogService } from './modules/catalog/catalog.service.ts';
@@ -22,6 +23,7 @@ import { WorkersService } from './modules/workers/workers.service.ts';
     HealthController,
     AuthController,
     CatalogController,
+    CapacityController,
     OrdersController,
     AdmissionController,
     ShiftsController,

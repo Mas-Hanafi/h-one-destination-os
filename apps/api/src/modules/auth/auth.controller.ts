@@ -1,8 +1,9 @@
-import { Body, Controller, Optional, Post } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Optional, Post, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { DEMO_THEME_PARK_IDS } from '@hone/domain';
 import { AdmissionService } from '../admission/admission.service.ts';
 import { AuthService, type SensitiveOverrideAction } from './auth.service.ts';
+import { RequirePermission, ScopedRbacGuard } from './rbac.guard.ts';
 
 @ApiTags('3-Track Auth & Device Pairing')
 @Controller('auth')
@@ -28,8 +29,11 @@ export class AuthController {
   }
 
   @Post('devices/pairing-code')
+  @ApiBearerAuth()
+  @UseGuards(ScopedRbacGuard)
+  @RequirePermission('devices:pair')
   @ApiOperation({
-    summary: 'Track 2: Generate one-time pairing code for POS Terminal or Gate Scanner',
+    summary: 'Track 2: Generate one-time pairing code for POS Terminal or Gate Scanner (RBAC)',
   })
   createPairingCode(
     @Body() body?: { organizationId?: string; destinationId?: string },

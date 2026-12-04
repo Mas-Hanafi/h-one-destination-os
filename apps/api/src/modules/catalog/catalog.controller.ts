@@ -1,5 +1,7 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { DEMO_PBJT_HIBURAN } from '@hone/domain';
+import { RequirePermission, ScopedRbacGuard } from '../auth/rbac.guard.ts';
 import { CatalogService, DEMO_THEME_PARK_IDS } from './catalog.service.ts';
 
 @ApiTags('Catalog & Dynamic Pricing')
@@ -18,6 +20,44 @@ export class CatalogController {
       destinationId,
       products: this.catalogService.listProducts(organizationId, destinationId),
     };
+  }
+
+  @Post('products')
+  @ApiBearerAuth()
+  @UseGuards(ScopedRbacGuard)
+  @RequirePermission('catalog:write')
+  @ApiOperation({ summary: 'Create a new ticket/ride product (requires catalog:write permission)' })
+  createProduct(
+    @Body()
+    body: {
+      organizationId?: string;
+      destinationId?: string;
+      sku: string;
+      name: string;
+      productType: 'ENTRANCE' | 'RIDE' | 'BUNDLE' | 'GROUP' | 'ADDON';
+      basePriceMinor: number;
+      costCenterId?: string;
+      attractionCode?: string;
+    },
+  ) {
+    const orgId = body.organizationId ?? DEMO_THEME_PARK_IDS.organizationId;
+    const destId = body.destinationId ?? DEMO_THEME_PARK_IDS.destinationId;
+    const id = `prod-custom-${body.sku.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+    return this.catalogService.registerProduct({
+      id,
+      organizationId: orgId,
+      destinationId: destId,
+      sku: body.sku.toUpperCase(),
+      name: body.name,
+      productType: body.productType,
+      ticketModeDefault: body.productType === 'GROUP' ? 'GROUP_MASTER' : 'INDIVIDUAL',
+      basePriceMinor: body.basePriceMinor,
+      minQty: body.productType === 'GROUP' ? 20 : 1,
+      taxProfile: DEMO_PBJT_HIBURAN,
+      costCenterId: body.costCenterId ?? 'CC-GATE',
+      priceRules: [],
+      entitlements: [[body.attractionCode ?? 'GATE_MAIN', 1, 0]],
+    });
   }
 
   @Post('quote')

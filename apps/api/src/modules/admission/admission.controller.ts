@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { RequirePermission, ScopedRbacGuard } from '../auth/rbac.guard.ts';
 import { DEMO_THEME_PARK_IDS } from '../catalog/catalog.service.ts';
 import { AdmissionService } from './admission.service.ts';
 
-@ApiTags('Admission, Signing Keys, Rain-Check & Reprint')
+@ApiTags('Admission, Signing Keys, Offline Sync, Rain-Check & Reprint')
 @Controller('admission')
 export class AdmissionController {
   constructor(private readonly admissionService: AdmissionService) {}
@@ -49,6 +50,20 @@ export class AdmissionController {
     return { registered: true, keyId: rec.keyId };
   }
 
+  @Post('signing-keys/:keyId/revoke')
+  @ApiBearerAuth()
+  @UseGuards(ScopedRbacGuard)
+  @RequirePermission('devices:revoke_key')
+  @ApiOperation({ summary: 'Immediately revoke a compromised POS/Device Ed25519 signing key' })
+  revokeSigningKey(
+    @Param('keyId') keyId: string,
+    @Body() body?: { organizationId?: string },
+  ) {
+    const orgId = body?.organizationId ?? DEMO_THEME_PARK_IDS.organizationId;
+    this.admissionService.revokeVenueSigningKey(orgId, keyId);
+    return { revoked: true, keyId };
+  }
+
   @Post('scan')
   @ApiOperation({
     summary: 'Validate Ed25519 QR ticket (online or offline POS-issued) for an attraction/gate',
@@ -74,6 +89,41 @@ export class AdmissionController {
       paxCount: body.paxCount,
       idempotencyKey: body.idempotencyKey,
     });
+  }
+
+  @Post('sync-offline-batch')
+  @ApiOperation({
+    summary: 'Idempotently sync offline Gate Scanner admission outbox events upon reconnect',
+  })
+  syncOfflineBatch(
+    @Body()
+    body: {
+      organizationId?: string;
+      destinationId?: string;
+      events: Array<{
+        idempotencyKey: string;
+        qrToken: string;
+        attractionCode: string;
+        currentDateYmd: string;
+        paxCount?: number;
+      }>;
+    },
+  ) {
+    const orgId = body.organizationId ?? DEMO_THEME_PARK_IDS.organizationId;
+    const destId = body.destinationId ?? DEMO_THEME_PARK_IDS.destinationId;
+    const results = (body.events ?? []).map((ev) => ({
+      idempotencyKey: ev.idempotencyKey,
+      ...this.admissionService.validateAndAdmitQr({
+        organizationId: orgId,
+        destinationId: destId,
+        attractionCode: ev.attractionCode,
+        qrToken: ev.qrToken,
+        currentDateYmd: ev.currentDateYmd,
+        paxCount: ev.paxCount,
+        idempotencyKey: ev.idempotencyKey,
+      }),
+    }));
+    return { syncedCount: results.length, results };
   }
 
   @Post('rain-check')

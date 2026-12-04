@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { insertOfflineOrderIdempotentPg } from '@hone/database';
 import {
   DEMO_THEME_PARK_IDS,
   exportSptpdCsv,
@@ -9,6 +10,7 @@ import {
 } from '@hone/domain';
 import { DokuPaymentAdapter } from '@hone/integrations';
 import { generateEd25519KeyPair, signQrTicketEd25519 } from '../../common/crypto.ts';
+import { DatabaseService } from '../../common/database.service.ts';
 import { AdmissionService } from '../admission/admission.service.ts';
 import { AuditService } from '../audit/audit.service.ts';
 import { CapacityService, type CapacityPaymentMethod } from '../capacity/capacity.service.ts';
@@ -72,6 +74,7 @@ export interface OrderRecord {
 export class OrdersService {
   private readonly orders = new Map<string, OrderRecord>();
   private readonly idempotencyIndex = new Map<string, string>(); // `${orgId}:${idemKey}` -> orderId
+  private readonly syncedOfflineOrders = new Set<string>();
   private readonly invoiceRouting = new Map<string, { organizationId: string; orderId: string }>();
   private readonly serverSigningKey = generateEd25519KeyPair();
 
@@ -80,6 +83,7 @@ export class OrdersService {
     private readonly capacityService: CapacityService,
     private readonly auditService: AuditService,
     @Optional() private readonly admissionService?: AdmissionService,
+    @Optional() private readonly databaseService?: DatabaseService,
   ) {
     // Auto-register server Ed25519 public key into AdmissionService for seamless online->gate scan
     if (this.admissionService) {
@@ -125,6 +129,53 @@ export class OrdersService {
       }
     }
     return exportSptpdCsv(rows);
+  }
+
+  async syncOfflinePosBatch(params: {
+    organizationId: string;
+    destinationId: string;
+    orders: Array<{
+      idempotencyKey: string;
+      orderNumber: string;
+      visitDate: string;
+      grossTotalMinor: number;
+      netDppTotalMinor: number;
+      taxTotalMinor: number;
+      createdAtIso?: string;
+    }>;
+  }): Promise<{ syncedKeys: string[]; duplicateCount: number }> {
+    const syncedKeys: string[] = [];
+    let duplicateCount = 0;
+
+    for (const item of params.orders) {
+      const key = `${params.organizationId}:${item.idempotencyKey}`;
+      if (this.syncedOfflineOrders.has(key)) {
+        duplicateCount += 1;
+        syncedKeys.push(item.idempotencyKey);
+        continue;
+      }
+
+      if (this.databaseService?.isConfigured()) {
+        await this.databaseService.withTenant(params.organizationId, (tx) =>
+          insertOfflineOrderIdempotentPg(tx, {
+            organizationId: params.organizationId,
+            destinationId: params.destinationId,
+            orderNumber: item.orderNumber,
+            visitDate: item.visitDate,
+            grossTotalMinor: item.grossTotalMinor,
+            netDppTotalMinor: item.netDppTotalMinor,
+            taxTotalMinor: item.taxTotalMinor,
+            idempotencyKey: item.idempotencyKey,
+            offlineCreatedAtIso: item.createdAtIso,
+          }),
+        );
+      }
+
+      this.syncedOfflineOrders.add(key);
+      syncedKeys.push(item.idempotencyKey);
+    }
+
+    return { syncedKeys, duplicateCount };
   }
 
   getServerPublicKey(): { keyId: string; publicKeyPem: string } {

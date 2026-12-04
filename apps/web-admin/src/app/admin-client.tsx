@@ -24,9 +24,21 @@ export function AdminClient() {
   );
   const [loginEmail, setLoginEmail] = useState('owner@h-one-themepark.local');
   const [loginPassword, setLoginPassword] = useState('DemoOwner#2026');
-  const [authSession, setAuthSession] = useState<{ fullName: string; roles: string[] } | null>(null);
+  const [authSession, setAuthSession] = useState<{
+    id: string;
+    fullName: string;
+    roles: string[];
+    accessToken: string;
+  } | null>(null);
   const [authError, setAuthError] = useState('');
   const [pairingCode, setPairingCode] = useState<string | null>(null);
+  const [shiftApproved, setShiftApproved] = useState(false);
+  const [customProducts, setCustomProducts] = useState<Array<{ sku: string; name: string; price: number }>>([]);
+  const [newSku, setNewSku] = useState('HTP-RIDE-R31');
+  const [newName, setNewName] = useState('Wahana Sky Glider');
+  const [newPrice, setNewPrice] = useState('35000');
+  const [crudMsg, setCrudMsg] = useState('');
+  const [signingKeys, setSigningKeys] = useState<Array<{ keyId: string; status: string; deviceId?: string | null }>>([]);
 
   const ridesInZone = DEMO_RIDES.filter((r) => r.zoneCode === selectedZone);
 
@@ -228,6 +240,53 @@ export function AdminClient() {
               ))}
             </div>
           </div>
+
+          <div className="neu-card" style={{ padding: '1.5rem', display: 'grid', gap: '0.85rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <h2 style={{ margin: 0, fontSize: '1.1rem' }}>
+                Rekonsiliasi Blind Shift Closing (Finance Manager)
+              </h2>
+              <span className="neu-pill" style={{ color: shiftApproved ? '#15803D' : '#B45309' }}>
+                {shiftApproved ? 'APPROVED' : 'CLOSED_PENDING_APPROVAL'}
+              </span>
+            </div>
+            <div className="neu-well" style={{ padding: '1rem 1.2rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <strong>Shift #103 · Loket 1 (Kasir Budi)</strong>
+                <div style={{ fontSize: '0.82rem', color: 'var(--hone-muted)', marginTop: 4 }}>
+                  Modal Awal {formatIdr(500_000)} + Penjualan Tunai {formatIdr(4_250_000)} · Non-Tunai {formatIdr(8_900_000)}
+                </div>
+              </div>
+              <div className="tabular-nums" style={{ fontSize: '0.88rem', textAlign: 'right' }}>
+                <div>Expected Kas: <strong>{formatIdr(4_750_000)}</strong></div>
+                <div>Actual Kas Fisik: <strong>{formatIdr(4_745_000)}</strong></div>
+                <div style={{ color: '#B91C1C', fontWeight: 700 }}>Variance: −{formatIdr(5_000)}</div>
+              </div>
+            </div>
+            {!shiftApproved && (
+              <div>
+                <button
+                  type="button"
+                  className="neu-btn neu-btn-primary"
+                  onClick={async () => {
+                    if (authSession) {
+                      await fetch(`${API_BASE}/shifts/0199a001-0000-7000-8000-000000000103/approve`, {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          Authorization: `Bearer ${authSession.accessToken}`,
+                        },
+                        body: JSON.stringify({ managerUserId: authSession.id }),
+                      }).catch(() => {});
+                    }
+                    setShiftApproved(true);
+                  }}
+                >
+                  Setujui Rekonsiliasi Shift #103
+                </button>
+              </div>
+            )}
+          </div>
         </section>
       )}
 
@@ -297,6 +356,55 @@ export function AdminClient() {
                   </div>
                 </div>
               ))}
+              {customProducts.map((cp) => (
+                <div key={cp.sku} className="neu-well" style={{ padding: '0.9rem 1rem', borderLeft: '3px solid var(--hone-primary)' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--hone-primary)' }}>
+                    {cp.sku} · BARU
+                  </div>
+                  <div style={{ fontWeight: 700, margin: '0.2rem 0' }}>{cp.name}</div>
+                  <div className="tabular-nums" style={{ fontSize: '0.84rem', color: 'var(--hone-muted)' }}>
+                    Tarif: {formatIdr(cp.price)}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="neu-card-sm" style={{ padding: '1rem 1.2rem', display: 'grid', gap: '0.75rem' }}>
+              <strong style={{ fontSize: '0.95rem' }}>Tambah Produk / Wahana Baru (RBAC: catalog:write)</strong>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.65rem' }}>
+                <input className="neu-input" value={newSku} onChange={(e) => setNewSku(e.target.value)} placeholder="SKU" />
+                <input className="neu-input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Nama Produk/Wahana" />
+                <input className="neu-input" type="number" value={newPrice} onChange={(e) => setNewPrice(e.target.value)} placeholder="Harga IDR" />
+                <button
+                  type="button"
+                  className="neu-btn neu-btn-primary"
+                  onClick={async () => {
+                    const priceNum = Number(newPrice) || 25_000;
+                    if (authSession) {
+                      const res = await fetch(`${API_BASE}/catalog/products`, {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          Authorization: `Bearer ${authSession.accessToken}`,
+                        },
+                        body: JSON.stringify({
+                          sku: newSku,
+                          name: newName,
+                          productType: 'RIDE',
+                          basePriceMinor: priceNum,
+                        }),
+                      }).catch(() => null);
+                      setCrudMsg(res?.ok ? `Tersimpan di API (${newSku})` : `Ditambahkan lokal (${newSku})`);
+                    } else {
+                      setCrudMsg(`Ditambahkan lokal (${newSku}) — login di tab Auth untuk simpan via RBAC API`);
+                    }
+                    setCustomProducts((prev) => [...prev, { sku: newSku.toUpperCase(), name: newName, price: priceNum }]);
+                  }}
+                >
+                  Simpan Produk
+                </button>
+              </div>
+              {crudMsg && <div style={{ fontSize: '0.82rem', color: 'var(--hone-primary)', fontWeight: 700 }}>{crudMsg}</div>}
             </div>
           </div>
         </section>
@@ -405,9 +513,18 @@ export function AdminClient() {
                   });
                   if (!res.ok) throw new Error('Kredensial ditolak');
                   const data = (await res.json()) as {
-                    user: { fullName: string; roles: string[] };
+                    accessToken: string;
+                    user: { id: string; fullName: string; roles: string[] };
                   };
-                  setAuthSession(data.user);
+                  setAuthSession({ ...data.user, accessToken: data.accessToken });
+                  // Immediately load live venue signing keys
+                  const keysRes = await fetch(`${API_BASE}/admission/signing-keys`).catch(() => null);
+                  if (keysRes?.ok) {
+                    const kd = (await keysRes.json()) as {
+                      keys?: Array<{ keyId: string; status: string; deviceId?: string | null }>;
+                    };
+                    setSigningKeys(kd.keys ?? []);
+                  }
                 } catch {
                   setAuthError('API lokal (:4000) belum menyala atau kredensial salah.');
                 }
@@ -436,7 +553,10 @@ export function AdminClient() {
                 try {
                   const res = await fetch(`${API_BASE}/auth/devices/pairing-code`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                      'Content-Type': 'application/json',
+                      ...(authSession ? { Authorization: `Bearer ${authSession.accessToken}` } : {}),
+                    },
                     body: JSON.stringify({}),
                   });
                   if (res.ok) {
@@ -458,6 +578,45 @@ export function AdminClient() {
                 <div className="tabular-nums" style={{ fontSize: '1.6rem', fontWeight: 900, letterSpacing: '0.12em', color: 'var(--hone-primary)' }}>
                   {pairingCode}
                 </div>
+              </div>
+            )}
+
+            {signingKeys.length > 0 && (
+              <div style={{ display: 'grid', gap: '0.5rem', marginTop: 8 }}>
+                <strong style={{ fontSize: '0.9rem' }}>Active Venue Signing Keys (Ed25519)</strong>
+                {signingKeys.map((k) => (
+                  <div
+                    key={k.keyId}
+                    className="neu-well"
+                    style={{ padding: '0.65rem 0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
+                  >
+                    <div style={{ fontSize: '0.82rem' }}>
+                      <strong>{k.keyId}</strong> · {k.deviceId ?? 'Server Key'} · <span>{k.status}</span>
+                    </div>
+                    {k.status === 'ACTIVE' && authSession && (
+                      <button
+                        type="button"
+                        className="neu-pill"
+                        style={{ cursor: 'pointer', color: '#B91C1C' }}
+                        onClick={async () => {
+                          await fetch(`${API_BASE}/admission/signing-keys/${k.keyId}/revoke`, {
+                            method: 'POST',
+                            headers: {
+                              'Content-Type': 'application/json',
+                              Authorization: `Bearer ${authSession.accessToken}`,
+                            },
+                            body: JSON.stringify({}),
+                          }).catch(() => {});
+                          setSigningKeys((prev) =>
+                            prev.map((row) => (row.keyId === k.keyId ? { ...row, status: 'REVOKED' } : row)),
+                          );
+                        }}
+                      >
+                        Revoke Key
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
           </div>

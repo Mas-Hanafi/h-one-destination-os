@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Header, Headers, Param, Post, Query, Req } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Header, Headers, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { DokuPaymentAdapter } from '@hone/integrations';
+import { RequirePermission, ScopedRbacGuard } from '../auth/rbac.guard.ts';
 import { DEMO_THEME_PARK_IDS } from '../catalog/catalog.service.ts';
 import { OrdersService } from './orders.service.ts';
 import type { CapacityPaymentMethod } from '../capacity/capacity.service.ts';
@@ -59,8 +60,36 @@ export class OrdersController {
     return this.ordersService.exportSptpdCsvForOrg(organizationId);
   }
 
+  @Post('orders/sync-offline-batch')
+  @ApiOperation({ summary: 'Idempotently sync offline POS Terminal outbox orders upon reconnect' })
+  syncOfflineBatch(
+    @Body()
+    body: {
+      organizationId?: string;
+      destinationId?: string;
+      orders: Array<{
+        idempotencyKey: string;
+        orderNumber: string;
+        visitDate: string;
+        grossTotalMinor: number;
+        netDppTotalMinor: number;
+        taxTotalMinor: number;
+        createdAtIso?: string;
+      }>;
+    },
+  ) {
+    return this.ordersService.syncOfflinePosBatch({
+      organizationId: body.organizationId ?? DEMO_THEME_PARK_IDS.organizationId,
+      destinationId: body.destinationId ?? DEMO_THEME_PARK_IDS.destinationId,
+      orders: body.orders ?? [],
+    });
+  }
+
   @Post('orders/:orderId/resolve-overbooked')
-  @ApiOperation({ summary: 'Manager resolution for OVERBOOKED_REVIEW order' })
+  @ApiBearerAuth()
+  @UseGuards(ScopedRbacGuard)
+  @RequirePermission('orders:override_overbooked')
+  @ApiOperation({ summary: 'Manager resolution for OVERBOOKED_REVIEW order (requires RBAC)' })
   resolveOverbooked(
     @Param('orderId') orderId: string,
     @Body()

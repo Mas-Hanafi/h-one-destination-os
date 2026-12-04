@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { DEMO_THEME_PARK_IDS } from '@hone/domain';
 import { AuditService } from '../audit/audit.service.ts';
 
 export interface ShiftInternalRecord {
@@ -44,7 +45,31 @@ export interface ManagerShiftReconciliationView extends CashierShiftSafeView {
 export class ShiftsService {
   private readonly shifts = new Map<string, ShiftInternalRecord>();
 
-  constructor(private readonly auditService: AuditService) {}
+  constructor(private readonly auditService: AuditService) {
+    // Seed 1 realistic closed shift awaiting Finance Manager approval for demo/UAT
+    const demoShiftId = '0199a001-0000-7000-8000-000000000103';
+    this.shifts.set(demoShiftId, {
+      id: demoShiftId,
+      organizationId: DEMO_THEME_PARK_IDS.organizationId,
+      destinationId: DEMO_THEME_PARK_IDS.destinationId,
+      outletId: 'LOKET-01',
+      cashierUserId: '0198a001-0000-7000-8000-000000000003',
+      status: 'CLOSED_PENDING_APPROVAL',
+      openingFloatMinor: 500_000,
+      cashSalesMinor: 4_250_000,
+      nonCashSalesMinor: 8_900_000,
+      actualCashMinor: 4_745_000,
+      varianceMinor: -5_000,
+      openedAtIso: '2026-12-05T01:00:00.000Z',
+      closedAtIso: '2026-12-05T09:00:00.000Z',
+    });
+  }
+
+  listManagerShifts(organizationId: string): ManagerShiftReconciliationView[] {
+    return [...this.shifts.values()]
+      .filter((s) => s.organizationId === organizationId)
+      .map((s) => this.getManagerReconciliationView(organizationId, s.id));
+  }
 
   openShift(params: {
     organizationId: string;

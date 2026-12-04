@@ -237,3 +237,86 @@ export async function appendAuditLogPg(
   `);
   return id;
 }
+
+export async function upsertVenueSigningKeyPg(
+  tx: DrizzleLikeTx,
+  input: {
+    organizationId: string;
+    destinationId: string;
+    deviceId?: string | null;
+    keyId: string;
+    publicKeyEd25519: string;
+  },
+): Promise<void> {
+  const id = randomUUID();
+  await tx.execute(sql`
+    INSERT INTO venue_signing_keys (
+      id, organization_id, destination_id, device_id, key_id, public_key_ed25519, status
+    ) VALUES (
+      ${id}::uuid,
+      ${input.organizationId}::uuid,
+      ${input.destinationId}::uuid,
+      ${input.deviceId ?? null}::uuid,
+      ${input.keyId},
+      ${input.publicKeyEd25519},
+      'ACTIVE'
+    )
+    ON CONFLICT (organization_id, key_id)
+    DO UPDATE SET public_key_ed25519 = EXCLUDED.public_key_ed25519, status = 'ACTIVE', revoked_at = NULL
+  `);
+}
+
+export async function revokeVenueSigningKeyPg(
+  tx: DrizzleLikeTx,
+  organizationId: string,
+  keyId: string,
+): Promise<boolean> {
+  const res = await tx.execute(sql`
+    UPDATE venue_signing_keys
+    SET status = 'REVOKED', revoked_at = NOW()
+    WHERE organization_id = ${organizationId}::uuid AND key_id = ${keyId}
+    RETURNING key_id
+  `);
+  return res.rows.length > 0;
+}
+
+export async function insertOfflineOrderIdempotentPg(
+  tx: DrizzleLikeTx,
+  input: {
+    organizationId: string;
+    destinationId: string;
+    orderNumber: string;
+    visitDate: string;
+    grossTotalMinor: number;
+    netDppTotalMinor: number;
+    taxTotalMinor: number;
+    idempotencyKey: string;
+    offlineCreatedAtIso?: string;
+  },
+): Promise<{ inserted: boolean; orderId: string }> {
+  const orderId = randomUUID();
+  const res = await tx.execute(sql`
+    INSERT INTO orders (
+      id, organization_id, destination_id, order_number, channel, visit_date, status,
+      gross_total_minor, net_dpp_total_minor, tax_total_minor, idempotency_key,
+      offline_created_at, synced_at
+    ) VALUES (
+      ${orderId}::uuid,
+      ${input.organizationId}::uuid,
+      ${input.destinationId}::uuid,
+      ${input.orderNumber},
+      'POS_WALKIN',
+      ${input.visitDate},
+      'PAID',
+      ${input.grossTotalMinor},
+      ${input.netDppTotalMinor},
+      ${input.taxTotalMinor},
+      ${input.idempotencyKey},
+      ${input.offlineCreatedAtIso ?? new Date().toISOString()}::timestamptz,
+      NOW()
+    )
+    ON CONFLICT (organization_id, idempotency_key) DO NOTHING
+    RETURNING id
+  `);
+  return { inserted: res.rows.length > 0, orderId: String(res.rows[0]?.id ?? orderId) };
+}

@@ -18,7 +18,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install dependencies
@@ -30,5 +30,11 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      - name: Unit & domain tests
+      - name: Unit, PostgreSQL RLS & Integration Tests
         run: pnpm test
+
+      - name: Production Build (API & PWAs)
+        run: |
+          pnpm --filter @hone/api build
+          pnpm --filter @hone/pos-terminal build
+          pnpm --filter @hone/gate-scanner build

@@ -1,6 +1,8 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { revokeVenueSigningKeyPg, upsertVenueSigningKeyPg } from '@hone/database';
 import { verifyQrTicketEd25519 } from '../../common/crypto.ts';
+import { DatabaseService } from '../../common/database.service.ts';
 import { AuditService } from '../audit/audit.service.ts';
 import { AuthService } from '../auth/auth.service.ts';
 
@@ -72,10 +74,24 @@ export class AdmissionService {
   constructor(
     private readonly authService: AuthService,
     private readonly auditService: AuditService,
+    @Optional() private readonly databaseService?: DatabaseService,
   ) {}
 
   registerVenueSigningKey(key: VenueSigningKeyRecord): void {
     this.signingKeys.set(`${key.organizationId}:${key.keyId}`, key);
+    if (this.databaseService?.isConfigured()) {
+      void this.databaseService
+        .withTenant(key.organizationId, (tx) =>
+          upsertVenueSigningKeyPg(tx, {
+            organizationId: key.organizationId,
+            destinationId: key.destinationId,
+            deviceId: key.deviceId ?? null,
+            keyId: key.keyId,
+            publicKeyEd25519: key.publicKeyPem,
+          }),
+        )
+        .catch(() => {});
+    }
   }
 
   listVenueSigningKeys(
@@ -92,6 +108,11 @@ export class AdmissionService {
   revokeVenueSigningKey(organizationId: string, keyId: string): void {
     const rec = this.signingKeys.get(`${organizationId}:${keyId}`);
     if (rec) rec.status = 'REVOKED';
+    if (this.databaseService?.isConfigured()) {
+      void this.databaseService
+        .withTenant(organizationId, (tx) => revokeVenueSigningKeyPg(tx, organizationId, keyId))
+        .catch(() => {});
+    }
   }
 
   /**

@@ -9,6 +9,8 @@ export interface SyncedVenueSigningKey {
 export interface LocalAdmissionOutboxItem {
   idempotencyKey: string;
   ticketId: string;
+  qrToken?: string;
+  currentDateYmd?: string;
   attractionCode: string;
   paxCount: number;
   result: string;

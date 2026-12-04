@@ -8,7 +8,10 @@ import {
   acquireCapacityHoldPg,
   appendAuditLogPg,
   confirmHoldOrReacquirePg,
+  insertOfflineOrderIdempotentPg,
   releaseExpiredHoldsPg,
+  revokeVenueSigningKeyPg,
+  upsertVenueSigningKeyPg,
 } from './destination-repository.ts';
 
 const ORG_ID = '0194a001-0000-7000-8000-000000000001';
@@ -123,6 +126,44 @@ test('PostgreSQL RLS Repository: SELECT FOR UPDATE holds, expiry release, late O
     });
     assert.equal(lateResult.confirmed, false);
     if (!lateResult.confirmed) assert.equal(lateResult.reason, 'OVERBOOKED');
+
+    // Venue signing key persistence + revocation + idempotent offline POS order sync under RLS
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('app.current_tenant_id', ${ORG_ID}, true)`);
+      await upsertVenueSigningKeyPg(tx, {
+        organizationId: ORG_ID,
+        destinationId: DEST_ID,
+        keyId: 'kpos9999',
+        publicKeyEd25519: '-----BEGIN PUBLIC KEY-----\nDEMO\n-----END PUBLIC KEY-----',
+      });
+      const revoked = await revokeVenueSigningKeyPg(tx, ORG_ID, 'kpos9999');
+      assert.equal(revoked, true);
+
+      const firstSync = await insertOfflineOrderIdempotentPg(tx, {
+        organizationId: ORG_ID,
+        destinationId: DEST_ID,
+        orderNumber: 'HTP-OFF-001',
+        visitDate: '2026-12-05',
+        grossTotalMinor: 285_000,
+        netDppTotalMinor: 259_091,
+        taxTotalMinor: 25_909,
+        idempotencyKey: 'pos-loket-1:offline-001',
+      });
+      assert.equal(firstSync.inserted, true);
+
+      // Replay of same offline outbox item MUST be idempotent no-op
+      const replaySync = await insertOfflineOrderIdempotentPg(tx, {
+        organizationId: ORG_ID,
+        destinationId: DEST_ID,
+        orderNumber: 'HTP-OFF-001',
+        visitDate: '2026-12-05',
+        grossTotalMinor: 285_000,
+        netDppTotalMinor: 259_091,
+        taxTotalMinor: 25_909,
+        idempotencyKey: 'pos-loket-1:offline-001',
+      });
+      assert.equal(replaySync.inserted, false);
+    });
   } finally {
     await pg.close();
   }
