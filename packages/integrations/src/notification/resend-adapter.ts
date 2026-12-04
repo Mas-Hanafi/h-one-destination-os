@@ -50,9 +50,10 @@ export class ResendEmailAdapter implements NotificationAdapter {
     text: string;
     attachments?: Array<{ filename: string; content: string }>;
   }): Promise<{ id: string }> {
+    const normalizedTo = payload.to.trim().toLowerCase();
     const body: Record<string, unknown> = {
       from: this.from,
-      to: [payload.to],
+      to: [normalizedTo],
       subject: payload.subject,
       html: payload.html,
       text: payload.text,
