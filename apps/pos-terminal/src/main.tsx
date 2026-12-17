@@ -432,7 +432,7 @@ function PosApp() {
               type="number"
               className="neu-input"
               style={{ maxWidth: 280 }}
-              placeholder="Masukkan total kas fisik (IDR)"
+              placeholder={locale === 'id-ID' ? 'Masukkan total kas fisik (IDR)' : 'Enter counted physical cash (IDR)'}
               value={countedCash}
               onChange={(e) => setCountedCash(e.target.value)}
             />

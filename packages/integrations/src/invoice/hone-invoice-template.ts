@@ -34,7 +34,7 @@ export interface HoneInvoiceData {
   qrPayload?: string;
 }
 
-export const HONE_LETTERHEAD_ADDRESS_LINE1 = 'Jl. X Lorem ipsum dolor sit amet No. 123,';
+export const HONE_LETTERHEAD_ADDRESS_LINE1 = 'Jl. Pantai Selatan Raya No. 123,';
 export const HONE_LETTERHEAD_ADDRESS_LINE2 =
   'Yogyakarta, Daerah Istimewa Yogyakarta 55881, Indonesia.';
 

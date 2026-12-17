@@ -386,8 +386,8 @@ export function AdminClient() {
               <strong style={{ fontSize: '0.95rem' }}>Tambah Produk / Wahana Baru (RBAC: catalog:write)</strong>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.65rem' }}>
                 <input className="neu-input" value={newSku} onChange={(e) => setNewSku(e.target.value)} placeholder="SKU" />
-                <input className="neu-input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Nama Produk/Wahana" />
-                <input className="neu-input" type="number" value={newPrice} onChange={(e) => setNewPrice(e.target.value)} placeholder="Harga IDR" />
+                <input className="neu-input" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={locale === 'id-ID' ? 'Nama Produk/Wahana' : 'Product / Ride Name'} />
+                <input className="neu-input" type="number" value={newPrice} onChange={(e) => setNewPrice(e.target.value)} placeholder={locale === 'id-ID' ? 'Harga IDR' : 'Price (IDR)'} />
                 <button
                   type="button"
                   className="neu-btn neu-btn-primary"
@@ -504,7 +504,7 @@ export function AdminClient() {
               className="neu-input"
               value={loginEmail}
               onChange={(e) => setLoginEmail(e.target.value)}
-              placeholder="Email staf"
+              placeholder={locale === 'id-ID' ? 'Email staf' : 'Staff email'}
             />
             <input
               type="password"

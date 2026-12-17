@@ -399,26 +399,34 @@ export function StorefrontClient() {
           <div style={{ display: 'grid', gap: '0.75rem' }}>
             <input
               className="neu-input"
-              placeholder="Nama Pengunjung"
+              placeholder={locale === 'id-ID' ? 'Nama Pengunjung' : 'Guest Name'}
               value={guestName}
               onChange={(e) => setGuestName(e.target.value)}
             />
             <input
               type="email"
               className="neu-input"
-              placeholder="Email Pengunjung (terima Invoice PDF H ONE via Resend)"
+              placeholder={
+                locale === 'id-ID'
+                  ? 'Email Pengunjung (terima Invoice PDF H ONE via Resend)'
+                  : 'Guest Email (receive H ONE PDF Invoice)'
+              }
               value={guestEmail}
               onChange={(e) => setGuestEmail(e.target.value)}
             />
             <input
               className="neu-input"
-              placeholder="Nomor WhatsApp (kirim tiket QR instan)"
+              placeholder={
+                locale === 'id-ID'
+                  ? 'Nomor WhatsApp (kirim tiket QR instan)'
+                  : 'WhatsApp Number (instant QR delivery)'
+              }
               value={guestWa}
               onChange={(e) => setGuestWa(e.target.value)}
             />
             <input
               className="neu-input"
-              placeholder="Kode Promo (coba: LIBURAN10)"
+              placeholder={locale === 'id-ID' ? 'Kode Promo (coba: LIBURAN10)' : 'Promo Code (try: LIBURAN10)'}
               value={promoCode}
               onChange={(e) => setPromoCode(e.target.value)}
             />

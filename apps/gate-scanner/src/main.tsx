@@ -506,7 +506,7 @@ function GateScannerApp() {
           </div>
           <input
             className="neu-input"
-            placeholder="Tempel token H1T1 asli dari POS Terminal..."
+            placeholder={locale === 'id-ID' ? 'Tempel token H1T1 asli dari POS Terminal...' : 'Paste signed H1T1 QR token from POS Terminal...'}
             value={qrInput}
             onChange={(e) => setQrInput(e.target.value)}
           />
@@ -574,7 +574,7 @@ function GateScannerApp() {
               type="password"
               maxLength={6}
               className="neu-input"
-              placeholder="PIN 6 digit Supervisor"
+              placeholder={locale === 'id-ID' ? 'PIN 6 digit Supervisor' : '6-digit Supervisor PIN'}
               value={supervisorPin}
               onChange={(e) => setSupervisorPin(e.target.value)}
             />

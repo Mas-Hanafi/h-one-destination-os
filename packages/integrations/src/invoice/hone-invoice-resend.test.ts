@@ -48,7 +48,7 @@ test('generateHoneInvoicePdf stamps live invoice + QR onto official H ONE SaaS H
   const html = renderHoneInvoiceEmailHtml(SAMPLE_INVOICE);
   assert.match(html, /H ONE/);
   assert.match(html, /SaaS Hospitality/);
-  assert.match(html, /Jl\. X Lorem ipsum dolor sit amet No\. 123/);
+  assert.match(html, /Jl\. Pantai Selatan Raya No\. 123,/);
   assert.match(html, /Yogyakarta, Daerah Istimewa Yogyakarta 55881, Indonesia\./);
   assert.match(html, /PBJT Hiburan 10%/);
   assert.match(html, /Rp 333\.000/);
