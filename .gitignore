@@ -35,3 +35,5 @@ coverage/
 
 # Docker local volumes
 infrastructure/docker/data/
+.vercel
+.env*

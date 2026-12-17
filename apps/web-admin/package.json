@@ -8,8 +8,8 @@
     "build": "next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
-    "lint": "echo 'lint ready'",
-    "test": "echo 'web-admin tests ready'"
+    "lint": "tsc --noEmit",
+    "test": "node --test ./src/admin.test.ts"
   },
   "dependencies": {
     "@hone/domain": "workspace:*",

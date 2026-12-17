@@ -10,13 +10,15 @@ import {
   exportSptpdCsv,
   type DemoZoneCode,
 } from '@hone/domain';
-import { formatIdr } from '@hone/ui';
+import { DEMO_SUITE_URLS, formatIdr, readSavedLocale, saveLocale, tUi, type Locale } from '@hone/ui';
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/+$/, '');
 
 type AdminTab = 'dashboard' | 'catalog' | 'capacity' | 'overbooked' | 'security';
 
 export function AdminClient() {
+  const [locale, setLocaleState] = useState<Locale>(() => readSavedLocale());
+  const setLocale = (next: Locale) => { setLocaleState(next); saveLocale(next); };
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
   const [selectedZone, setSelectedZone] = useState<DemoZoneCode>('THRILL');
   const [overbookedResolved, setOverbookedResolved] = useState<'PENDING' | 'APPROVED' | 'REFUNDED'>(
@@ -117,6 +119,18 @@ export function AdminClient() {
 
   return (
     <main style={{ minHeight: '100vh', padding: '1.75rem', maxWidth: 1180, margin: '0 auto' }}>
+      <div className="neu-well" style={{ padding: '0.45rem 0.65rem', marginBottom: '0.9rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: '0.78rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <a href={DEMO_SUITE_URLS.storefront} className="neu-pill" style={{ textDecoration: 'none', color: 'inherit' }}>{tUi(locale, 'nav.storefront')}</a>
+          <span className="neu-pill" style={{ background: 'var(--hone-primary)', color: '#fff' }}>{tUi(locale, 'nav.admin')}</span>
+          <a href={DEMO_SUITE_URLS.pos} className="neu-pill" style={{ textDecoration: 'none', color: 'inherit' }}>{tUi(locale, 'nav.pos')}</a>
+          <a href={DEMO_SUITE_URLS.gate} className="neu-pill" style={{ textDecoration: 'none', color: 'inherit' }}>{tUi(locale, 'nav.gate')}</a>
+        </div>
+        <div style={{ display: 'flex', gap: 4 }} role="group" aria-label={tUi(locale, 'common.language')}>
+          <button type="button" className="neu-pill" style={{ cursor: 'pointer', fontWeight: locale === 'en-US' ? 800 : 500, color: locale === 'en-US' ? 'var(--hone-primary)' : 'inherit' }} onClick={() => setLocale('en-US')}>EN (US)</button>
+          <button type="button" className="neu-pill" style={{ cursor: 'pointer', fontWeight: locale === 'id-ID' ? 800 : 500, color: locale === 'id-ID' ? 'var(--hone-primary)' : 'inherit' }} onClick={() => setLocale('id-ID')}>ID</button>
+        </div>
+      </div>
       <header
         className="neu-card"
         style={{
@@ -134,15 +148,14 @@ export function AdminClient() {
             AGPL-3.0 · Multi-Tenant PostgreSQL RLS · Soft Neumorphism
           </span>
           <h1 style={{ margin: '0.45rem 0 0.15rem', fontSize: '1.55rem' }}>
-            H One Destination OS — Admin Console
+            H One Destination OS — {tUi(locale, 'admin.title')}
           </h1>
           <p style={{ margin: 0, color: 'var(--hone-muted)', fontSize: '0.9rem' }}>
-            {DEMO_THEME_PARK_IDS.destinationName} · 30 Wahana · 5 Paket Terusan · 1 Paket All-In ·
-            NPWPD: {DEMO_THEME_PARK_IDS.npwpd}
+            {tUi(locale, 'admin.subtitle')} · NPWPD: {DEMO_THEME_PARK_IDS.npwpd}
           </p>
         </div>
         <button className="neu-btn neu-btn-primary" type="button" onClick={handleDownloadSptpdCsv}>
-          Ekspor CSV SPTPD PBJT
+          {locale === 'en-US' ? 'Export SPTPD PBJT CSV' : 'Ekspor CSV SPTPD PBJT'}
         </button>
       </header>
 

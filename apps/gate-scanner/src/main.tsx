@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@hone/ui/neumorphism.css';
+import { DEMO_SUITE_URLS, readSavedLocale, saveLocale, tUi, type Locale } from '@hone/ui';
 import {
   DEMO_ALL_ATTRACTIONS,
   DEMO_ALL_IN_PRODUCT,
@@ -32,6 +33,8 @@ interface BarcodeDetectorLike {
 }
 
 function GateScannerApp() {
+  const [locale, setLocaleState] = useState<Locale>(() => readSavedLocale());
+  const setLocale = (next: Locale) => { setLocaleState(next); saveLocale(next); };
   const [activePos, setActivePos] = useState<string>('GATE_MAIN');
   const [qrInput, setQrInput] = useState('');
   const [admittedToday, setAdmittedToday] = useState(412);
@@ -422,6 +425,19 @@ function GateScannerApp() {
           </div>
         </div>
       )}
+
+      <div className="neu-well" style={{ padding: '0.45rem 0.65rem', marginBottom: '0.9rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: '0.75rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <a href={DEMO_SUITE_URLS.storefront} className="neu-pill" style={{ textDecoration: 'none', color: 'inherit' }}>{tUi(locale, 'nav.storefront')}</a>
+          <a href={DEMO_SUITE_URLS.admin} className="neu-pill" style={{ textDecoration: 'none', color: 'inherit' }}>{tUi(locale, 'nav.admin')}</a>
+          <a href={DEMO_SUITE_URLS.pos} className="neu-pill" style={{ textDecoration: 'none', color: 'inherit' }}>{tUi(locale, 'nav.pos')}</a>
+          <span className="neu-pill" style={{ background: 'var(--hone-primary)', color: '#fff' }}>{tUi(locale, 'nav.gate')}</span>
+        </div>
+        <div style={{ display: 'flex', gap: 4 }} role="group" aria-label={tUi(locale, 'common.language')}>
+          <button type="button" className="neu-pill" style={{ cursor: 'pointer', fontWeight: locale === 'en-US' ? 800 : 500 }} onClick={() => setLocale('en-US')}>EN (US)</button>
+          <button type="button" className="neu-pill" style={{ cursor: 'pointer', fontWeight: locale === 'id-ID' ? 800 : 500 }} onClick={() => setLocale('id-ID')}>ID</button>
+        </div>
+      </div>
 
       <section className="neu-card" style={{ padding: '1.25rem', display: 'grid', gap: '1rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>

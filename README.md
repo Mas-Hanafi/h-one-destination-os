@@ -4,9 +4,16 @@
 
 H One Destination OS is a 100% open-source, multi-tenant, offline-first operational platform for theme parks, waterparks, adventure parks, zoos, museums, and recreation destinations — licensed under **GNU AGPL-3.0**.
 
-> **Live Demo:** https://hone-destination-os.vercel.app *(30 dummy rides across 5 zones, 5 Paket Terusan, 1 Paket All-In, dynamic Weekday/Weekend PBJT quote, promo `LIBURAN10`, and instant QR Pass simulation)*
->
-> **Included Demo Dataset:** **H One - Theme Park** — 1 Main Gate + **30 dummy rides** across 5 thematic zones, **5 Paket Terusan** zone bundles, **1 Paket All-In** (31 entitlements), plus regular entrance & group bus master passes.
+> **Included Demo Dataset:** **H One - Theme Park** — 1 Main Gate + **30 dummy rides** across 5 thematic zones, **5 Paket Terusan** zone bundles, **1 Paket All-In** (31 entitlements), plus regular entrance & group bus master passes. All 4 web apps include a live **EN (US) / ID** language switcher (English US default) and cross-app navigation bar.
+
+## Live Demo Suite
+
+| App | Live URL | Highlights & Demo Inputs |
+|---|---|---|
+| **Public Storefront** | https://hone-destination-os.vercel.app | 30 rides, 5 zone bundles, All-In pass, Weekday/Weekend PBJT quote, promo `LIBURAN10`, instant QR Pass |
+| **Admin Console** | https://hone-destination-admin.vercel.app | PBJT tax engine, 30-ride catalog, capacity quotas, device pairing & SPTPD CSV export (`owner@h-one-themepark.local` / `DemoOwner#2026`) |
+| **POS Terminal PWA** | https://hone-destination-pos.vercel.app | Offline-first WebCrypto Ed25519 ticket minting, Blind Shift Closing, 58mm thermal receipt (Cashier PIN `123456`, Supervisor PIN `778899`) |
+| **Gate Scanner PWA** | https://hone-destination-gate.vercel.app | Offline Ed25519 QR signature verification, multi-entitlement & anti-passback check, high-contrast outdoor HUD |
 
 ---
 
@@ -88,7 +95,7 @@ pnpm dev
 ```
 - **API & Swagger:** `http://localhost:4000/api/docs`
 - **Admin Console:** `http://localhost:3000` *(demo login: `owner@h-one-themepark.local` / `DemoOwner#2026`)*
-- **Public Storefront:** `http://localhost:3001` *(promo demo: `LIBURAN10`)*
+- **Public Storefront:** `http://localhost:3011` *(promo demo: `LIBURAN10`)*
 - **POS Terminal PWA:** `http://localhost:5173` *(cashier PIN: `123456`, supervisor PIN: `778899`)*
 - **Gate Scanner PWA:** `http://localhost:5174`
 

@@ -11,7 +11,7 @@
     "db:bootstrap": "node ./src/migrate.ts",
     "db:seed": "node ./src/seed/run-seed.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "echo 'lint ready'",
+    "lint": "tsc --noEmit",
     "test": "node --test ./src/rls/rls-isolation.test.ts ./src/repositories/repository-pg.test.ts"
   },
   "dependencies": {

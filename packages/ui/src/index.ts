@@ -45,10 +45,21 @@ export const DESIGN_TOKENS = {
   },
 } as const;
 
-export function formatIdr(minorUnits: number, locale: 'id-ID' | 'en-US' = 'id-ID'): string {
+export function formatIdr(minorUnits: number, locale: 'id-ID' | 'en-US' = 'en-US'): string {
   return new Intl.NumberFormat(locale, {
     style: 'currency',
     currency: 'IDR',
     maximumFractionDigits: 0,
   }).format(minorUnits);
 }
+
+export {
+  DEMO_SUITE_URLS,
+  LOCALE_STORAGE_KEY,
+  UI_DICTIONARY,
+  readSavedLocale,
+  saveLocale,
+  tUi,
+  type DictKey,
+  type Locale,
+} from './i18n.ts';

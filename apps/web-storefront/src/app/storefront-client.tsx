@@ -16,7 +16,7 @@ import {
   type DemoZoneCode,
   type QuoteLineInput,
 } from '@hone/domain';
-import { formatIdr } from '@hone/ui';
+import { DEMO_SUITE_URLS, formatIdr, readSavedLocale, saveLocale, tUi, type Locale } from '@hone/ui';
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/+$/, '');
 
@@ -27,6 +27,8 @@ const ATTRACTION_NAME_BY_CODE = new Map(
 );
 
 export function StorefrontClient() {
+  const [locale, setLocaleState] = useState<Locale>(() => readSavedLocale());
+  const setLocale = (next: Locale) => { setLocaleState(next); saveLocale(next); };
   const [visitDate, setVisitDate] = useState('2026-12-05'); // Weekend
   const [filter, setFilter] = useState<StorefrontFilter>('FEATURED');
   const [rideZone, setRideZone] = useState<DemoZoneCode>('THRILL');
@@ -186,23 +188,35 @@ export function StorefrontClient() {
 
   return (
     <main style={{ minHeight: '100vh', padding: '1.5rem 1rem 3rem', maxWidth: 640, margin: '0 auto' }}>
+      <div className="neu-well" style={{ padding: '0.45rem 0.65rem', marginBottom: '0.9rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: '0.76rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          <span className="neu-pill" style={{ background: 'var(--hone-primary)', color: '#fff' }}>{tUi(locale, 'nav.storefront')}</span>
+          <a href={DEMO_SUITE_URLS.admin} className="neu-pill" style={{ textDecoration: 'none', color: 'inherit' }}>{tUi(locale, 'nav.admin')}</a>
+          <a href={DEMO_SUITE_URLS.pos} className="neu-pill" style={{ textDecoration: 'none', color: 'inherit' }}>{tUi(locale, 'nav.pos')}</a>
+          <a href={DEMO_SUITE_URLS.gate} className="neu-pill" style={{ textDecoration: 'none', color: 'inherit' }}>{tUi(locale, 'nav.gate')}</a>
+        </div>
+        <div style={{ display: 'flex', gap: 4 }} role="group" aria-label={tUi(locale, 'common.language')}>
+          <button type="button" className="neu-pill" style={{ cursor: 'pointer', fontWeight: locale === 'en-US' ? 800 : 500, color: locale === 'en-US' ? 'var(--hone-primary)' : 'inherit' }} onClick={() => setLocale('en-US')}>EN (US)</button>
+          <button type="button" className="neu-pill" style={{ cursor: 'pointer', fontWeight: locale === 'id-ID' ? 800 : 500, color: locale === 'id-ID' ? 'var(--hone-primary)' : 'inherit' }} onClick={() => setLocale('id-ID')}>ID</button>
+        </div>
+      </div>
       <header className="neu-card" style={{ padding: '1.5rem', marginBottom: '1.25rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <span className="neu-pill" style={{ color: 'var(--hone-primary)' }}>
-            Tiket Resmi · DOKU Verified
+            {locale === 'en-US' ? 'Official Tickets · DOKU Verified' : 'Tiket Resmi · DOKU Verified'}
           </span>
-          <span className="neu-pill">30 Wahana · 5 Terusan · 1 All-In</span>
+          <span className="neu-pill">{locale === 'en-US' ? '30 Rides · 5 Bundles · 1 All-In' : '30 Wahana · 5 Terusan · 1 All-In'}</span>
         </div>
         <img
           src="/hero-themepark.svg"
-          alt="H One Theme Park — 30 Wahana Demo"
+          alt="H One Theme Park — 30 Rides Demo"
           style={{ width: '100%', borderRadius: 16, marginTop: '0.85rem', display: 'block' }}
         />
         <h1 style={{ margin: '0.75rem 0 0.25rem', fontSize: '1.5rem' }}>
           {DEMO_THEME_PARK_IDS.destinationName}
         </h1>
         <p style={{ margin: 0, color: 'var(--hone-muted)', fontSize: '0.9rem' }}>
-          Guest Checkout tanpa wajib akun · QR Ed25519 instan ke WhatsApp &amp; Email.
+          {tUi(locale, 'sf.subtitle')}
         </p>
 
         <div style={{ marginTop: '1.1rem' }}>
@@ -210,7 +224,7 @@ export function StorefrontClient() {
             htmlFor="visit-date"
             style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: 6 }}
           >
-            Tanggal Kunjungan (Tarif Otomatis Weekday / Weekend)
+            {tUi(locale, 'sf.visitDateLabel')}
           </label>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem', marginBottom: 8 }}>
             <button
@@ -218,14 +232,14 @@ export function StorefrontClient() {
               className={`neu-btn ${visitDate === '2026-12-03' ? 'neu-btn-primary' : ''}`}
               onClick={() => setVisitDate('2026-12-03')}
             >
-              Kam, 3 Des (Weekday)
+              {tUi(locale, 'sf.weekdayBtn')}
             </button>
             <button
               type="button"
               className={`neu-btn ${visitDate === '2026-12-05' ? 'neu-btn-primary' : ''}`}
               onClick={() => setVisitDate('2026-12-05')}
             >
-              Sab, 5 Des (Weekend)
+              {tUi(locale, 'sf.weekendBtn')}
             </button>
           </div>
           <input

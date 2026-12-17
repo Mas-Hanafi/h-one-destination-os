@@ -11,7 +11,7 @@
     "start": "node dist/main.js",
     "build": "nest build && node ./scripts/build-vercel.mjs",
     "typecheck": "tsc --noEmit",
-    "lint": "echo 'lint ready'",
+    "lint": "tsc --noEmit",
     "test": "tsc -p tsconfig.json && node --test ./dist/modules/auth/security.test.js ./dist/modules/orders/m2-core.test.js ./dist/modules/admission/m4-m5.test.js"
   },
   "dependencies": {

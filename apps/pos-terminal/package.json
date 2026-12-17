@@ -7,8 +7,8 @@
     "dev": "vite --port 5173",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "echo 'lint ready'",
-    "test": "echo 'pos-terminal tests ready'"
+    "lint": "tsc --noEmit",
+    "test": "node --test ./src/pos.test.ts"
   },
   "dependencies": {
     "@hone/domain": "workspace:*",

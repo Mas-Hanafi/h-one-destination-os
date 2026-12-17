@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import QRCode from 'qrcode';
 import '@hone/ui/neumorphism.css';
-import { formatIdr } from '@hone/ui';
+import { DEMO_SUITE_URLS, formatIdr, readSavedLocale, saveLocale, tUi, type Locale } from '@hone/ui';
 import {
   DEMO_ALL_IN_PRODUCT,
   DEMO_ALL_PRODUCTS,
@@ -54,6 +54,8 @@ interface PendingSnapQris {
 }
 
 function PosApp() {
+  const [locale, setLocaleState] = useState<Locale>(() => readSavedLocale());
+  const setLocale = (next: Locale) => { setLocaleState(next); saveLocale(next); };
   const [isOffline, setIsOffline] = useState(false);
   const [activeTab, setActiveTab] = useState<PosCategoryTab>('BUNDLES');
   const [cart, setCart] = useState<Record<string, number>>({});
@@ -358,12 +360,19 @@ function PosApp() {
         }}
       >
         <div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8, fontSize: '0.75rem', alignItems: 'center' }}>
+            <a href={DEMO_SUITE_URLS.storefront} className="neu-pill" style={{ textDecoration: 'none', color: 'inherit' }}>{tUi(locale, 'nav.storefront')}</a>
+            <a href={DEMO_SUITE_URLS.admin} className="neu-pill" style={{ textDecoration: 'none', color: 'inherit' }}>{tUi(locale, 'nav.admin')}</a>
+            <span className="neu-pill" style={{ background: 'var(--hone-primary)', color: '#fff' }}>{tUi(locale, 'nav.pos')}</span>
+            <a href={DEMO_SUITE_URLS.gate} className="neu-pill" style={{ textDecoration: 'none', color: 'inherit' }}>{tUi(locale, 'nav.gate')}</a>
+            <button type="button" className="neu-pill" style={{ cursor: 'pointer', fontWeight: locale === 'en-US' ? 800 : 500 }} onClick={() => setLocale('en-US')}>EN (US)</button>
+            <button type="button" className="neu-pill" style={{ cursor: 'pointer', fontWeight: locale === 'id-ID' ? 800 : 500 }} onClick={() => setLocale('id-ID')}>ID</button>
+          </div>
           <strong style={{ fontSize: '1.08rem' }}>
-            H One POS Terminal · {DEMO_THEME_PARK_IDS.destinationName} (Loket 1)
+            {tUi(locale, 'pos.title')} · {DEMO_THEME_PARK_IDS.destinationName}
           </strong>
           <div style={{ fontSize: '0.8rem', color: 'var(--hone-muted)' }}>
-            Kasir: Budi · Shift #104 · Ed25519 Key: <strong>{deviceKey?.keyId ?? '...'}</strong> (
-            {keySyncStatus === 'SYNCED' ? 'Tersinkron ke API' : 'Mode Lokal Offline'})
+            {tUi(locale, 'pos.subtitle')} · Ed25519 Key: <strong>{deviceKey?.keyId ?? '...'}</strong> ({keySyncStatus === 'SYNCED' ? 'API Synced' : 'Offline Local Mode'})
           </div>
         </div>
         <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'center' }}>

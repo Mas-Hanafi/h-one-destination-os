@@ -11,8 +11,8 @@
   "types": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "echo 'lint ready'",
-    "test": "echo 'ui tests ready'"
+    "lint": "tsc --noEmit",
+    "test": "node --test ./src/i18n.test.ts"
   },
   "devDependencies": {
     "typescript": "^5.8.0"
