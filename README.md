@@ -4,6 +4,8 @@
 
 H One Destination OS is a 100% open-source, multi-tenant, offline-first operational platform for theme parks, waterparks, adventure parks, zoos, museums, and recreation destinations — licensed under **GNU AGPL-3.0**.
 
+> **Live Demo:** https://hone-destination-os.vercel.app *(30 dummy rides across 5 zones, 5 Paket Terusan, 1 Paket All-In, dynamic Weekday/Weekend PBJT quote, promo `LIBURAN10`, and instant QR Pass simulation)*
+>
 > **Included Demo Dataset:** **H One - Theme Park** — 1 Main Gate + **30 dummy rides** across 5 thematic zones, **5 Paket Terusan** zone bundles, **1 Paket All-In** (31 entitlements), plus regular entrance & group bus master passes.
 
 ---

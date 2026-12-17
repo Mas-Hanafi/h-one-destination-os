@@ -193,6 +193,11 @@ export function StorefrontClient() {
           </span>
           <span className="neu-pill">30 Wahana · 5 Terusan · 1 All-In</span>
         </div>
+        <img
+          src="/hero-themepark.svg"
+          alt="H One Theme Park — 30 Wahana Demo"
+          style={{ width: '100%', borderRadius: 16, marginTop: '0.85rem', display: 'block' }}
+        />
         <h1 style={{ margin: '0.75rem 0 0.25rem', fontSize: '1.5rem' }}>
           {DEMO_THEME_PARK_IDS.destinationName}
         </h1>
